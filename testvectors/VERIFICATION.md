@@ -117,3 +117,21 @@ The reference implementation generated these vectors, so on its own it proves no
 - **Version byte, 1.5 (2026-11-11).** 1.5 writes 5. All frame vectors were regenerated and compared
   byte by byte with their 1.4.6 state: each differs in byte 0 only (`04` → `05`); `004d` and
   `004e` are unchanged. The pose vectors and `quaternions.csv` are unchanged.
+
+- **Relay vectors (`relay/`, 2026-12-24).** 31 frames and 17 declarations for the checks of a server
+  (§1.2, §2.1, §2.6, §2.7). The expected results are written by hand in the generator, which stops
+  if the reference implementation disagrees. An independent Python script, importing nothing from
+  `reference/js` and with the masks typed from the §2.1 table, worked all 48 out from the spec text:
+  no difference. The same script compared `spec/tables.json` with the tables in the spec: names and
+  bits of the 55 bones (§4), masks and flag bits of the 9 types (§2.1), the four rest rotations
+  (§3.3): no difference. **Not covered:** the counting toward `MALFORMED_THRESHOLD` over time, and a
+  frame that is both of the wrong length and outside the grant, for which §1.2 names no order.
+
+- **An implementation from the repository alone (2026-12-24).** A codec, the server checks, the
+  receiver's finger synthesis and forward kinematics, and a session without network were written in
+  Python from the spec, the tables, the schema and the vectors, without opening `reference/`,
+  `examples/`, `docs/assets/` or `scripts/`. All frame, quaternion, relay and pose vectors passed on
+  the first run. What it found unclear in the text is in the CHANGELOG.
+- **`012-extras-undeclared` (2026-12-24).** Its bytes are those of `008`; its JSON is that of `008`
+  without the extras. That Python codec, which had read §2.6 the same way before the vector existed,
+  decodes it as the JSON says.

@@ -20,7 +20,7 @@ No. Posy defines pose data only. An application that carries voice next to it ca
 
 ## Why drop the largest quaternion component?
 
-A unit quaternion has 3 degrees of freedom. "Smallest-three" drops the largest component and rebuilds it on the other side with `sqrt(1 − a² − b² − c²)`. That turns 16 bytes (four floats) into 4 bytes (one `u32`) at a worst-case error of about a quarter of a degree, well below tracker noise.
+A unit quaternion has 3 degrees of freedom. "Smallest-three" drops the largest component and rebuilds it on the other side with `sqrt(1 − a² − b² − c²)`. That turns 16 bytes (four floats) into 4 bytes (one `u32`) at a worst-case error of 0.27°, well below tracker noise.
 
 ## Why no delta / keyframe encoding in v1?
 
@@ -68,7 +68,7 @@ Not in this repo: a room server is an application, not the protocol. It is plann
 
 ## How do I add support in another language?
 
-Read the spec, pass the test vectors, and put it in your own repo. Then open a PR that adds a link to the README.
+[`AGENTS.md`](AGENTS.md) lists what to read and what to check for each job; it is written for coding agents and works for people too. Pass the test vectors and put the port in your own repo. Then open a PR that adds a link to the README.
 
 ## What license is this under?
 

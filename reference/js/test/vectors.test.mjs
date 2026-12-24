@@ -61,21 +61,17 @@ for (const jf of jsonFiles) {
         const expQ = unpackQuat(parseInt(normHex(b.u32), 16));
         for (const k of ['x', 'y', 'z', 'w']) assert.ok(Math.abs(expQ[k] - f.extra.bones[i][k]) < 1e-5, `extra bone ${i} .${k}`);
       });
-      // Without the declaration the block is skipped and the rest of the frame decodes.
-      const blind = decode(bin);
-      assert.equal(blind.extra, undefined);
-      assert.equal(blind.bones.size, f.bones.size);
     } else {
       assert.equal(f.extra, undefined);
     }
 
     // round-trip: re-encoding an accept vector must reproduce the exact bytes.
-    // Skipped for 006 (reserved bone bits can't be re-encoded by design), for 011 (the
-    // encoder writes no block of a later revision) and for
+    // Skipped for 006 (reserved bone bits can't be re-encoded by design), for 011 and
+    // 012 (their JSON lacks the bytes a receiver ignores) and for
     // 005, whose deliberate ties/boundary quaternions are angle-stable but not
     // byte-stable across a decode→encode cycle (a reconstructed component can tip a
     // tie the other way — inherent to smallest-three, not a codec bug).
-    if (vec.name !== '006-reserved-bits' && vec.name !== '011-later-block' && vec.name !== '005-quat-edgecases') {
+    if (vec.name !== '006-reserved-bits' && vec.name !== '011-later-block' && vec.name !== '012-extras-undeclared' && vec.name !== '005-quat-edgecases') {
       const re = encode({
         version: f.version,
         seq: f.seq,
@@ -91,7 +87,7 @@ for (const jf of jsonFiles) {
   });
 }
 
-test('quaternions.csv: every row packs to its expected u32', () => {
+test('quaternions.csv: every row packs to its expected u32, which unpacks to the row within 0.275°', () => {
   const csv = readFileSync(join(TV, 'quaternions.csv'), 'utf8').trim().split('\n');
   const header = csv[0].split(',');
   assert.deepEqual(header, ['id', 'x', 'y', 'z', 'w', 'expected_u32', 'largest_index', 'note']);
@@ -99,5 +95,8 @@ test('quaternions.csv: every row packs to its expected u32', () => {
     const [id, x, y, z, w, exp] = line.split(',');
     const u = packQuat({ x: +x, y: +y, z: +z, w: +w }) >>> 0;
     assert.equal('0x' + u.toString(16).padStart(8, '0').toUpperCase(), normHex(exp), `row ${id}`);
+    const back = unpackQuat(u), n = Math.hypot(+x, +y, +z, +w);
+    const dot = Math.abs(x * back.x + y * back.y + z * back.z + w * back.w) / n;
+    assert.ok((2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI < 0.275, `row ${id} unpacked`);
   }
 });

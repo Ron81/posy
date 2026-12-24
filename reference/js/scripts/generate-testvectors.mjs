@@ -1,6 +1,6 @@
 // Generates the shared test vectors from the reference implementation, into ../../testvectors/.
 // Format is documented in testvectors/README.md. Run: node scripts/generate-testvectors.mjs
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encode, packQuat, BONE_NAMES, VERSION } from '../dist/index.js';
@@ -197,6 +197,19 @@ writeReject('004d-length-too-short', 'a 15-byte buffer (< 16)', new Uint8Array(1
   writeFileSync(join(TV, 'frames', '009-extras-wrong-counts.bin'), bytes);
   writeFileSync(join(TV, 'frames', '009-extras-wrong-counts.json'), JSON.stringify(json, null, 2) + '\n');
   console.log('wrote  frames/009-extras-wrong-counts.{bin,json}  (reject)');
+
+  // 012: the same bytes at a receiver that holds no declaration (§2.6, §5.1).
+  const { extra_counts, extra, ...known } = JSON.parse(readFileSync(join(TV, 'frames', '008-extras.json'), 'utf8')).frame;
+  const undeclared = {
+    name: '012-extras-undeclared',
+    description: 'the bytes of 008-extras at a receiver that holds no declaration; the extras block is ignored, the rest decoded',
+    expect: 'accept',
+    bytes_hex: hex(bytes),
+    frame: known,
+  };
+  writeFileSync(join(TV, 'frames', '012-extras-undeclared.bin'), bytes);
+  writeFileSync(join(TV, 'frames', '012-extras-undeclared.json'), JSON.stringify(undeclared, null, 2) + '\n');
+  console.log('wrote  frames/012-extras-undeclared.{bin,json}');
 }
 
 /* 005-quat-edgecases: several bones with tricky quaternions */

@@ -107,8 +107,9 @@ of its declaration (§2.6), which it has from the handshake. It checks:
 2. Frame length exactly equals `16 + 4·popcount(bone_mask) + 8·b1 + 24·b2 + (b3 ? (b0 ? 54 : 15) : 0) + (b5 ? 4·B + V : 0)`,
    with `B` and `V` from the declaration that applies at the frame's `timestamp_ms`. A
    relay MAY instead use the sender's **current** declaration and need not retain superseded
-   ones; the two differ only for frames in flight across a re-declaration, which the sender
-   avoids by holding new extras until peers hold the new lists (§2.6).
+   ones; the two differ only for frames in flight at the moment of the change. Current is the
+   declaration whose `since` (§2.6) has passed in session time, not the last one received:
+   until `since`, frames may still carry the block of the previous one.
 3. The frame stays within the sender's granted set (§2.1). Over the whole 64-bit mask,
    `bone_mask & ~granted_mask == 0`, where `granted_mask` is the OR of the bone masks of the
    granted types (§4). A bit set outside `granted_mask` fails this check — whether it is a
@@ -121,7 +122,10 @@ A frame failing check 1, 2 or 3 is dropped. A violation of the frame-structure r
 (a bad version, a length mismatch, a reserved bit 55–63 set, or both finger carriages at
 once) counts toward `MALFORMED_THRESHOLD` (§2.5), reported once the threshold is crossed, not
 per frame. A bone or flag bit set for a type the sender was not granted is counted as
-`UNAUTHORIZED_TYPE` instead. Reserved flag bits 4, 6 and 7 MUST NOT cause rejection: they are
+`UNAUTHORIZED_TYPE` instead. Two cases fall under both: a frame with both finger carriages
+always has one that was not granted, and counts as malformed; a frame with `HAS_EXTRA` from a
+sender without that grant cannot be sized, and counts as `UNAUTHORIZED_TYPE`. A frame that
+breaks rules of both kinds in another way counts once, as either. Reserved flag bits 4, 6 and 7 MUST NOT cause rejection: they are
 reserved for extensions (§9) and ignored on receive (§5.2). The relay's length check stays
 exact all the same: a frame that carries a block the relay does not know behind one of
 these bits fails check 2. A receiver likewise still
@@ -222,6 +226,7 @@ Server → Client:
   blendshapes) MUST NOT be declared even if the tracker delivers it. An empty
   list declares a watcher: the client transmits no pose frames and the server allocates
   no pose producer for it.
+- `caps.max_rate_hz` is the highest frame rate the sender can deliver.
 - `allowed` is the server's **grant** for this client: `caps.sends` reduced by server
   policy, so `allowed` ⊆ `caps.sends`. It is authoritative. A client MUST NOT set a flag
   bit or a `bone_mask` bit that belongs to a type absent from `allowed`.
@@ -369,7 +374,7 @@ honour `OFF`, which needs no per-frame state, and MAY pause a sender nobody want
 | `UNSUPPORTED_TRANSPORT` | Requested `transport` lane not available and no alternative offered | Reject at join |
 
 Error handling is **server-enforced, not sender-negotiated**. Receivers MUST NOT
-validate packets beyond a length check — they only ever see server-validated frames.
+validate packets beyond the version byte (§9) and the length (§5.1) — they only ever see server-validated frames.
 
 ### 2.6 Declared extras
 
@@ -733,7 +738,8 @@ moves a joint by tens of centimetres there, which the frame vectors cannot detec
 ## 4. Bone Index Table (Normative)
 
 `bone_mask` is a `u64`. Bit *n* set ⇒ the quaternion for bone *n* is present.
-Quaternions appear in the payload in **ascending bit order**.
+Quaternions appear in the payload in **ascending bit order**. `spec/tables.json` holds this
+table and the other tables of the spec as data.
 
 | Bit | Bone | Bit | Bone |
 |---|---|---|---|
@@ -765,6 +771,18 @@ Quaternions appear in the payload in **ascending bit order**.
 | 25 | leftThumbMetacarpal | 53 | rightLittleIntermediate |
 | 26 | leftThumbProximal | 54 | rightLittleDistal |
 | 27 | leftThumbDistal | 55–63 | *reserved, MUST be 0* |
+
+**Parents.** A rotation composes onto that of the bone's parent (§3.1 item 5). The parents are
+those of the humanoid skeleton:
+
+```
+hips ── spine ── chest ── upperChest ── neck ── head ── leftEye, rightEye, jaw
+upperChest ── <side>Shoulder ── <side>UpperArm ── <side>LowerArm ── <side>Hand
+hips ── <side>UpperLeg ── <side>LowerLeg ── <side>Foot ── <side>Toes
+<side>Hand ── the first joint of each finger ── its second ── its third
+```
+
+Where the avatar lacks a bone, the parent is the nearest one above it that the avatar has.
 
 **Finger bones (bits 25–54).** These are the 30 per-joint finger bones. A sender carries
 fingers in **one** of two ways, never both (§2.1, §5.5):
@@ -822,8 +840,12 @@ Offset  Size  Field
 Total length MUST equal:
 `16 + 4*popcount(bone_mask) + 8*b1 + 24*b2 + (b3 ? (b0 ? 54 : 15) : 0) + (b5 ? 4*B + V : 0)`
 
-A frame whose actual length differs MUST be treated as malformed. One exception, for
-receivers only: a frame with flag bit 6 or 7 set MAY be longer (§9).
+A frame whose actual length differs MUST be treated as malformed. Two exceptions, for
+receivers only:
+- A frame with flag bit 6 or 7 set MAY be longer (§9).
+- A frame with `HAS_EXTRA` set for which the receiver holds no declaration cannot be sized. It
+  MUST be at least as long as the formula gives without the extras term; the receiver ignores
+  the bytes after the blocks it can read and uses the rest (§2.6).
 
 ### 5.2 Flags
 
@@ -841,12 +863,14 @@ receivers only: a frame with flag bit 6 or 7 set MAY be longer (§9).
 
 Sender:
 1. Normalise `q`.
-2. Let `i` = index of the component with the largest absolute value (0=x,1=y,2=z,3=w).
+2. Let `i` = index of the component with the largest absolute value (0=x,1=y,2=z,3=w); among
+   equal ones, the lowest index.
 3. If `q[i] < 0`, negate all four components (q and −q are the same rotation). The
    dropped component is therefore always ≥ 0.
 4. Take the three remaining components in **ascending original index order** → `a,b,c`.
    Each lies in `[−1/√2, +1/√2]`.
-5. Quantise: `e = round((v + 0.70710678) / 1.41421356 * 1023)`, clamped to `[0,1023]`.
+5. Quantise: `e = floor((v + 0.70710678) / 1.41421356 * 1023 + 0.5)`, clamped to `[0,1023]`.
+   A half rounds up: 0 lies at 511.5 and becomes 512.
 6. Pack into a `u32`:
 
 ```
@@ -862,9 +886,9 @@ Receiver:
 3. **The receiver MUST renormalise the reconstructed quaternion.** Quantisation error
    guarantees it is not exactly unit length.
 
-Worst-case angular error of this encoding is ≈ 0.25°, well below tracker noise.
-(The identity quaternion reconstructs with ~0.14° error; the worst case over a large
-sample is ~0.25°.)
+The largest angular error of this encoding is 0.274°, where all four components are about
+equal; a random rotation comes back 0.08° off on average, the identity 0.14°. All of it is
+well below tracker noise.
 
 ### 5.4 Root block (8 B)
 
@@ -1057,10 +1081,9 @@ split of a thumb splay, or the wrong product order on a proximal bone moves a jo
 centimetre or more there, which the frame vectors cannot detect (§10 item 9).
 
 **Integration note.** The reduction from per-joint bone rotations to the curl/splay/
-opposition parameterisation is integration-layer work (sender-side). Posy intentionally
-keeps individual finger joint rotations off-wire; senders that operate on per-joint
-rotations (e.g. a full-skeleton IK solver) reduce them to the five-finger model before
-encoding.
+opposition parameterisation is integration-layer work (sender-side). A sender that has
+per-joint rotations (e.g. from a full-skeleton IK solver) either reduces them to the
+five-finger model before encoding, or declares `finger_bones` (§4) and sends them as they are.
 
 ### 5.6 Expression block
 
@@ -1422,6 +1445,62 @@ An implementation is conformant if it:
     (§2.7), and as a receiver accepts a frame with flag bit 6 or 7 set that is longer than
     §5.1 gives, using the part it knows (§9).
 
+### Requirements per role
+
+What each role has to do, where it is written and what checks it. The tables add no
+requirement; the section named is the rule. A program that has two roles meets both tables,
+and one that only encodes or decodes (a codec, a tool that analyses streams) the rows marked ●.
+
+**Sender**
+
+| | Requirement | Section | Checked by |
+|---|---|---|---|
+| ● | Layout, lengths and byte order; no frame above 1100 bytes | §5.1, §1.1 | `testvectors/frames/` |
+| ● | Smallest-three packing with the given constants, ties and sign rule | §5.3 | `testvectors/quaternions.csv` |
+| ● | `version` is the minor revision; reserved flag bits, bone bits and bytes are 0 | §5.1, §5.2, §5.5, §9 | `testvectors/frames/` |
+| ● | The finger block or finger bones, never both in a frame | §4, §5.5 | `testvectors/relay/frames.json` |
+| | Declares what its tracker delivers and its avatar can show, extras by name | §2.1, §2.6 | `schemas/signaling.schema.json`, `testvectors/relay/grants.json` |
+| | Sends only what `allowed` grants, and stops at once what is withdrawn | §2.1 | `testvectors/relay/frames.json` |
+| | Rotations in avatar space, whatever the rig | §3.1, §3.2 | `testvectors/poses/` |
+| | Clears the bit of a bone it cannot solve | §3.3 | |
+| | `h` from its own avatar, if it sends the root block | §5.4, §8.5 | `testvectors/poses/p*.json` |
+| | `seq` counts up by 1 per frame; `timestamp_ms` is session time and never runs backwards | §2.2, §5.7 | |
+| | Stays within `rate`, and sends nothing at 0 | §2.4 | |
+| | Never resends a frame | §1.1 | |
+| | Ignores messages, fields, types and codes it does not know | §2.7 | |
+
+**Server**
+
+| Requirement | Section | Checked by |
+|---|---|---|
+| Rejects frames of a producer that is not authenticated | §2.3 | |
+| Grants no more than was declared; refuses a declaration that breaks a dependency | §2.1, §2.6 | `testvectors/relay/grants.json` |
+| Checks a frame by header and length, if it checks frames | §1.2 | `testvectors/relay/frames.json` |
+| Forwards the bytes and timestamps of a frame unchanged | §1.2, §2.2 | |
+| Defines the session epoch and answers `ping` | §2.2 | `schemas/signaling.schema.json` |
+| Announces peers with their granted set and extras lists, and removes them | §2.3, §2.6 | `schemas/signaling.schema.json` |
+| Tells a sender the highest rate its subscribers want; honours `OFF` | §2.4 | |
+| Prefixes every frame with the `uid` on a connection it declared `multiplexed` | §1.3 | |
+| Forwards `silence` with the sender's `uid` | §2.8 | `schemas/signaling.schema.json` |
+| Leaves out types it does not know and ignores messages and fields it does not know | §2.7 | `testvectors/relay/grants.json` |
+
+**Receiver**
+
+| | Requirement | Section | Checked by |
+|---|---|---|---|
+| ● | Refuses a frame whose length does not fit; accepts a longer one with flag bit 6 or 7 | §5.1, §9 | `testvectors/frames/` |
+| ● | Accepts any `version` from 0 to 15, unknown flag bits and unknown mask bits | §9 | `testvectors/frames/` |
+| ● | Renormalises every quaternion | §5.3 | `testvectors/frames/` |
+| ● | Sizes the extras block by the declaration in force at the frame's timestamp | §2.6, §5.8 | `testvectors/frames/` |
+| | Drops frames older than the newest one played; orders by `seq` | §5.7, §8.1 | |
+| | Applies rotations through the avatar driver to its copy of the sender's avatar | §3.1, §3.2 | `testvectors/poses/` |
+| | An absent bone is at its rest rotation, an absent finger at the rest hand | §3.3, §5.5 | `testvectors/poses/g02*.json` |
+| | Builds the finger bones from the finger block | §5.5 | `testvectors/poses/f*.json` |
+| | Keeps position and hips height while frames carry no root block | §5.4, §8.5 | |
+| | Drives declared extra bones from the frame only | §5.8 | |
+| | Interpolates, and bridges short gaps | §8.2, §8.3 | |
+| | Ignores messages, fields, types and codes it does not know | §2.7 | |
+
 ---
 
 ## 11. Deferred to v2 (Informative)
@@ -1469,8 +1548,8 @@ form of this table is `spec/blendshape-order.json`, generated by `scripts/genera
 ## Appendix B — Reference Decode Pseudocode (Informative)
 
 ```c
-// B, V: the list lengths of the declaration that applies to this frame (§2.6); 0, 0 for a
-// sender without extras.
+// B, V: the list lengths of the declaration that applies to this frame (§2.6); -1, -1 if the
+// receiver holds none.
 bool posy_decode(const uint8_t *p, size_t len, int B, int V, Frame *out) {
     if (len < 16) return false;
     out->version   = p[0];
@@ -1483,10 +1562,12 @@ bool posy_decode(const uint8_t *p, size_t len, int B, int V, Frame *out) {
     int b0 = out->flags & 1, b1 = (out->flags >> 1) & 1,
         b2 = (out->flags >> 2) & 1, b3 = (out->flags >> 3) & 1,
         b5 = (out->flags >> 5) & 1;
+    int skip = b5 && B < 0;                       // extras without a declaration: not read (§5.1)
+    if (skip) b5 = 0;
     int n  = popcount64(out->bone_mask);
     size_t need = 16 + 4*n + 8*b1 + 24*b2 + (b3 ? (b0 ? 54 : 15) : 0) + (b5 ? 4*B + V : 0);
     if (len < need) return false;                 // malformed
-    if (len > need && !(out->flags & 0xC0))       // longer only with flag bit 6 or 7: the
+    if (len > need && !skip && !(out->flags & 0xC0))  // longer only with flag bit 6 or 7: the
         return false;                             // block of a later revision follows (§9)
 
     const uint8_t *q = p + 16;
@@ -1507,7 +1588,8 @@ bool posy_decode(const uint8_t *p, size_t len, int B, int V, Frame *out) {
                   out->extra_rot[i] = unpack_smallest3(rd_u32(q + 4 * i));
               q += 4 * B;
               memcpy(out->extra_val, q, V); q += V; }
-    // Bytes from q on, if any, belong to a later revision and are not read.
+    // Bytes from q on, if any, are an extras block of unknown size or belong to a later
+    // revision; they are not read.
     return true;
 }
 

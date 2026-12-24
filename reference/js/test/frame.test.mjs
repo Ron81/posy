@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encode, decode, PosyEncodeError, PosyDecodeError, FINGER_BONES_MASK, VERSION } from '../dist/index.js';
+import { encode, decode, PosyEncodeError, PosyDecodeError, VERSION } from '../dist/index.js';
 
 // What the frame vectors do not cover. Byte layouts, the reject cases, reserved bone bits,
-// extras and finger bones on the wire are in testvectors/frames (vectors.test.mjs).
+// extras and finger bones on the wire are in testvectors/frames (vectors.test.mjs); the server's
+// checks are in testvectors/relay (relay.test.mjs).
 
 const idQuat = { x: 0, y: 0, z: 0, w: 1 };
 const flatHand = { curl: [0, 0, 0, 0, 0], splay: [0, 0, 0, 0, 0], thumbOpposition: 0 };
@@ -83,18 +84,4 @@ test('a later block follows the extras block', () => {
   assert.deepEqual([...decode(bytes, { bones: 1, values: 2 }).extra.values], [7, 9]);
   assert.equal(decode(bytes).extra, undefined); // no declaration: the extras and the later block are skipped
   assert.throws(() => decode(bytes, { bones: 2, values: 2 }), PosyDecodeError); // too short for that declaration
-});
-
-// The relay, not the decoder, enforces the grant (§1.2 check 3): `bone_mask & ~granted_mask`
-// over all 64 bits. The decoder tolerates unknown bits (vector 006).
-test('the grant check of §1.2 over the type masks', () => {
-  assert.equal(FINGER_BONES_MASK, 0x007FFFFFFE000000n); // bits 25–54
-  const BONES_MASK = 0x0000000001FE01FFn, LEGS_MASK = 0x000000000000EE00n;
-  const refused = (mask, granted) => (mask & ~granted) !== 0n;
-  const everything = BONES_MASK | LEGS_MASK | FINGER_BONES_MASK;
-  assert.ok(refused(1n << 55n, everything), 'bit 55 is the first reserved bit');
-  assert.ok(refused((1n << 60n) | 1n, everything), 'bit 60 belongs to no type');
-  const fingerFrame = 1n | (1n << 28n) | (1n << 30n); // hips and two finger bones
-  assert.ok(refused(fingerFrame, BONES_MASK), 'finger bits without finger_bones granted');
-  assert.ok(!refused(fingerFrame, BONES_MASK | FINGER_BONES_MASK));
 });

@@ -20,6 +20,17 @@ const frame = decode(bytes); // throws on any malformed frame
 const withExtras = decode(bytes, { bones: 4, values: 3 });
 ```
 
+For a server, `checkFrame` is the frame check of spec §1.2 (header and length, no decoding) and
+`grantDeclaration` turns a declaration into the `allowed` list or refuses it (§2.1). Both are newer than
+the 1.5.0 package on npm; until the next release, take them from this folder.
+
+```ts
+import { checkFrame, grantDeclaration } from 'posy-protocol';
+
+const allowed = grantDeclaration(caps.sends);  // null: answer with UNAUTHORIZED_TYPE
+if (checkFrame(bytes, allowed) === 'forward') { /* send the bytes on, unchanged */ }
+```
+
 Build and test:
 
 ```sh

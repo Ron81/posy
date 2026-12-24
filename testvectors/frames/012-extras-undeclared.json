@@ -1,0 +1,42 @@
+{
+  "name": "012-extras-undeclared",
+  "description": "the bytes of 008-extras at a receiver that holds no declaration; the extras block is ignored, the rest decoded",
+  "expect": "accept",
+  "bytes_hex": "05 28 08 00 88 13 00 00 01 00 00 00 00 00 00 00 00 02 08 e0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 b8 eb eb 00 08 e0 00 80 ff",
+  "frame": {
+    "version": 5,
+    "flags": 40,
+    "seq": 8,
+    "timestamp_ms": 5000,
+    "bone_mask": "0x0000000000000001",
+    "bones": [
+      {
+        "bit": 0,
+        "name": "hips",
+        "u32": "0xE0080200"
+      }
+    ],
+    "root": null,
+    "fingers": null,
+    "expressions": {
+      "perfect_sync": false,
+      "weights": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "gaze_yaw": 0,
+      "gaze_pitch": 0
+    }
+  }
+}

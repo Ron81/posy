@@ -10,7 +10,7 @@
 
 Posy (**Po**se **Sy**nchronization) moves humanoid avatar poses between a lot of people at once, live. Everyone streams their own pose; everyone else applies it to their own copy of your avatar. Frames ride a WebRTC data channel on a direct link, or a WebSocket when a server sits in the middle.
 
-This README is the quick pitch — the full, exact rules live in [`spec/Posy.md`](spec/Posy.md).
+This README is the quick pitch — the full, exact rules live in [`spec/Posy.md`](spec/Posy.md). Building with a coding agent? Point it at [`AGENTS.md`](AGENTS.md): what to read for which job, and how to check the result.
 
 - **Small.** A typical upper-body frame, fingers and face included, is 115 bytes — roughly 25–35× smaller than the same pose over VMC.
 - **Shrugs off packet loss.** Every frame stands on its own. A lost one is simply gone, never resent, and dropping one to save bandwidth is always safe.

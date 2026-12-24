@@ -157,6 +157,19 @@ export const FINGER_BLOCK_FIELDS = [
   { type: 'u8', name: 'reserved' },
 ] as const;
 
+/** The data types of a declaration (spec §2.1): bone_mask bits, flag bit, dependencies. */
+export const DATA_TYPES = [
+  { name: 'bones', mask: 0x0000000001FE01FFn, flag: null, requires: null, excludes: null },
+  { name: 'legs', mask: 0x000000000000EE00n, flag: null, requires: 'bones', excludes: null },
+  { name: 'toes', mask: 0x0000000000011000n, flag: null, requires: 'legs', excludes: null },
+  { name: 'root', mask: 0x0000000000000000n, flag: 1, requires: null, excludes: null },
+  { name: 'fingers', mask: 0x0000000000000000n, flag: 2, requires: null, excludes: 'finger_bones' },
+  { name: 'finger_bones', mask: 0x007FFFFFFE000000n, flag: null, requires: 'bones', excludes: 'fingers' },
+  { name: 'expressions', mask: 0x0000000000000000n, flag: 3, requires: null, excludes: null },
+  { name: 'perfect_sync', mask: 0x0000000000000000n, flag: 0, requires: 'expressions', excludes: null },
+  { name: 'extra', mask: 0x0000000000000000n, flag: 5, requires: null, excludes: null },
+] as const;
+
 /** Error codes of the `error` message (spec §2.5). */
 export const ERROR_CODES = [
   'BAD_VERSION',

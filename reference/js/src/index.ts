@@ -5,7 +5,9 @@ export type { Quat } from './quat.js';
 export { packQuat, unpackQuat } from './quat.js';
 export { encode, PosyEncodeError } from './encode.js';
 export { decode, timestampOf, PosyDecodeError } from './decode.js';
-export { BONE_NAMES, BLENDSHAPE_NAMES, STANDARD_SYNC_NAMES, FINGER_BLOCK_FIELDS, ERROR_CODES } from './tables.generated.js';
+export { checkFrame, grantDeclaration } from './relay.js';
+export type { FrameVerdict, ServerLimits } from './relay.js';
+export { BONE_NAMES, BLENDSHAPE_NAMES, STANDARD_SYNC_NAMES, FINGER_BLOCK_FIELDS, DATA_TYPES, ERROR_CODES } from './tables.generated.js';
 
 import type { Quat } from './quat.js';
 
