@@ -41,6 +41,8 @@ Take tables from `spec/tables.json` instead of typing them.
 - Rotations are local to the parent and measured from the T-pose, in a right-handed space with Y up
   and the face toward +Z. The avatar's left is +X (§3.1). VRM 0.x and PMX rigs need a conversion in the
   avatar driver (§3.2).
+- The position is not in avatar space: `x` grows to the viewer's right, `y` down, `z` away from the
+  viewer (§5.4).
 - An absent bone goes to its rest rotation, which for the arms is not the identity (§3.3). An absent
   finger goes to the rest hand (§5.5).
 - The size of the extras block is not in the frame. It comes from the sender's declaration (§2.6).

@@ -895,13 +895,18 @@ well below tracker noise.
 ```
 0  2  u16  x    playspace-normalised, 0 = left edge, 65535 = right edge
 2  2  u16  y    playspace-normalised, 0 = top edge,  65535 = bottom edge
-4  2  i16  z    depth in millimetres, 0 if unused
+4  2  i16  z    depth in millimetres, larger = further from the viewer, 0 if unused
 6  2  u16  h    hips height, in units of 1/32768 of the standing hip height
 ```
 
 `x`, `y` and `z` place the avatar in the room. Coordinates are normalised against the
 `playspace` announced in `session`, so the server can resize the playspace without a
 format change. Receivers MUST clamp to range.
+
+`z` counts from the place where the avatar stands when it has no depth: a positive value is
+further from the viewer, a negative one nearer. The viewer is the one who sees the playspace with
+`x` = 0 at the left. An avatar that faces the viewer (+Z of §3.1) and steps forward has a falling
+`z`.
 
 `h` places the hips relative to the avatar's own floor line and does not move the avatar
 in the room. `h / 32768` is the height of the hips above the floor as a fraction of the

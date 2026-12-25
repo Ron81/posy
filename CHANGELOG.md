@@ -21,6 +21,8 @@ No change to frames or messages.
 - **`docs/PRIORITIES.md`**: how a proposal is weighed.
 
 ### Changed
+- **§5.4** says which way `z` counts: a larger value is further from the viewer. It had a unit and no
+  direction. `docs/DECISIONS.md` 0020.
 - **§4** names the parent of every bone. §3.1 composes rotations along parents that no table gave.
 - **§1.2** states what a dropped frame counts as where two rules apply: both finger carriages at once
   are malformed, an extras block without the grant is `UNAUTHORIZED_TYPE`, any other combination

@@ -6,6 +6,33 @@ that commit messages and the spec text do not keep in one place.
 
 ---
 
+## 0020 — The direction of `z` in the root block
+
+**Date:** 2026-12-25 · **Status:** Proposed · **Affects:** §5.4
+
+### Context
+
+§5.4 gave `z` a unit and no direction. A sender and a receiver that chose differently would show a
+step forward as a step back, and no test vector could tell.
+
+### Decision
+
+A larger `z` is further from the viewer. The implementation known to send `z` counts this way, and
+with `x` to the right and `y` down it makes the usual axes of an image with depth. No byte changes.
+
+### Alternatives rejected
+
+- *Positive toward the viewer*, as +Z of avatar space for an avatar that faces the viewer. It would
+  turn the meaning around for the frames that exist, and the place in the room is not in avatar
+  space: `x` and `y` already count in the playspace.
+- *Leaving it to the application.* Both ends have to agree on it.
+
+### Consequences
+
+- An implementation that counted the other way shows depth mirrored and has to change the sign.
+
+---
+
 ## 0018 — 1.5.0 freezes the format
 
 **Date:** 2026-11-11 · **Status:** Accepted · **Affects:** Status, §2, §5.1, §9, the `version` byte
