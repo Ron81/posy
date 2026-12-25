@@ -14,7 +14,8 @@ import { POSES, GROUPS, bodyPoseAt } from './poses.ts';
 import { TRACKERS, FEATURES, computeSends, crop, region, declAt, NO_EXTRAS, withFingerJoints, type DataType, type ExtraDecl, type Tracker } from './declare.ts';
 import { LossyChannel } from './channel.ts';
 import { Receiver } from './receiver.ts';
-import { StickFigure, VrmAvatar, type Avatar } from './avatar.ts';
+import { VrmAvatar, type Avatar } from './avatar.ts';
+import { Robot } from './robot.ts';
 import { Stats } from './stats.ts';
 
 // --- WebGL guard -----------------------------------------------------------
@@ -74,9 +75,10 @@ const orbit = { ...ORBIT_HOME, turning: false, dragging: false };
 
 function frameCamera(view: View, r: keyof typeof FRAMING, ease: number): void {
   const [dist, at] = FRAMING[r];
-  const height = view.avatar.height;
-  view.dist += (dist * height - view.dist) * ease;
-  view.lookY += (at * height - view.lookY) * ease;
+  const { height, headView } = view.avatar;
+  const close = r === 'head' ? headView : undefined;
+  view.dist += ((close?.dist ?? dist * height) - view.dist) * ease;
+  view.lookY += ((close?.y ?? at * height) - view.lookY) * ease;
   const flat = view.dist * Math.cos(orbit.pitch);
   view.camera.position.set(flat * Math.sin(orbit.yaw), view.lookY + view.dist * Math.sin(orbit.pitch), flat * Math.cos(orbit.yaw));
   view.camera.lookAt(0, view.lookY, 0);
@@ -128,8 +130,8 @@ function makeView(canvas: HTMLCanvasElement, initial: Avatar): View {
   return view;
 }
 
-const senderView = makeView(document.getElementById('sender') as HTMLCanvasElement, new StickFigure());
-const receiverView = makeView(document.getElementById('receiver') as HTMLCanvasElement, new StickFigure());
+const senderView = makeView(document.getElementById('sender') as HTMLCanvasElement, new Robot());
+const receiverView = makeView(document.getElementById('receiver') as HTMLCanvasElement, new Robot());
 
 // Dragging on either view turns both cameras around the avatar; a double-click puts them
 // back. The turntable does the same on its own, for what is behind the avatar.
@@ -354,19 +356,19 @@ const lookSelect = document.getElementById('look') as HTMLSelectElement;
 if ([...lookSelect.options].some((o) => o.value === params.get('look'))) lookSelect.value = params.get('look')!;
 let poseLook: 'hands' | 'feet' | 'head' | undefined;
 
-// .vrm picker — swaps both avatars; failures fall back to a fresh stick figure.
+// .vrm picker — swaps both avatars; failures fall back to a fresh robot.
 const vrmInput = document.getElementById('vrm') as HTMLInputElement;
 const vrmNote = document.getElementById('vrm-note')!;
 const vrmUnload = document.getElementById('vrm-unload') as HTMLButtonElement;
 
-const STICK_FIGURE_NOTE = vrmNote.textContent;
+const ROBOT_NOTE = vrmNote.textContent;
 
-function backToStickFigure(): void {
-  senderView.setAvatar(new StickFigure());
-  receiverView.setAvatar(new StickFigure());
+function backToRobot(): void {
+  senderView.setAvatar(new Robot());
+  receiverView.setAvatar(new Robot());
   vrmUnload.hidden = true;
   vrmInput.value = ''; // let the same file be picked again later
-  vrmNote.textContent = STICK_FIGURE_NOTE;
+  vrmNote.textContent = ROBOT_NOTE;
   renderDeclaration();
   resetExtras();
 }
@@ -386,12 +388,12 @@ vrmInput.addEventListener('change', async () => {
     renderDeclaration();
     resetExtras();
   } catch (err) {
-    backToStickFigure();
-    vrmNote.textContent = `Could not load ${file.name} (${(err as Error).message}). Showing the stick figure.`;
+    backToRobot();
+    vrmNote.textContent = `Could not load ${file.name} (${(err as Error).message}). Showing the robot.`;
   }
 });
 
-vrmUnload.addEventListener('click', backToStickFigure);
+vrmUnload.addEventListener('click', backToRobot);
 
 // --- extras (spec §2.6) ----------------------------------------------------
 

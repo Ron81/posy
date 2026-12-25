@@ -236,8 +236,8 @@
         <div class="row file">
           <label class="fake" for="vrm" title="The file is read by this page and sent nowhere">Load your own .vrm…</label>
           <input id="vrm" type="file" accept=".vrm,model/gltf-binary" />
-          <button type="button" class="fake" id="vrm-unload" hidden>Back to stick figure</button>
-          <span class="note" id="vrm-note">Showing the built-in stick figure. A model you load stays in this tab.</span>
+          <button type="button" class="fake" id="vrm-unload" hidden>Back to the robot</button>
+          <span class="note" id="vrm-note">Showing the built-in robot. A model you load stays in this tab.</span>
         </div>
         <div class="row">
           <span class="lbl" title="Spec §2.6: parts beyond the humanoid body, declared by the names in the avatar file">Extras</span>
@@ -270,8 +270,9 @@
         A part is transmitted only if the tracker delivers it <b>and</b> the avatar can show it
         (spec §2.1). That set is declared once as <code>caps.sends</code> = <code id="sends"></code>.
         Everything else stays in its rest pose on the right and costs no bytes. The right-hand
-        camera frames the declared region. The stick figure has a part for every data type:
-        fingers, one toe piece per foot, lids, mouth and pupils. What a loaded model can show
+        camera frames the declared region. The robot has a part for every data type:
+        fingers, one toe piece per foot, lids, brows, mouth and eyes. Its lines of
+        light are teal on its left and pink on its right, so a mirrored pose shows. What a loaded model can show
         is read from the model. The face comes from the expression block (§5.6).
       </p>
     </details>
@@ -296,7 +297,7 @@
       <p>
         <b>Extras.</b> The two lists hold the avatar's bones beyond the humanoid body and the
         expressions the face block does not carry (spec §2.6). Picking a name declares it; a
-        chip takes it out again. The tongue is such an expression: the stick figure has
+        chip takes it out again. The tongue is such an expression: the robot has
         <code>tongueOut</code>, a loaded model has it if its file does.
       </p>
       <p>

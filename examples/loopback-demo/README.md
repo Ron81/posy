@@ -18,8 +18,9 @@ room receives. Everything runs in one browser tab; there is no server.
 - **Hips height.** The sender estimates `h` from the lowest point of the legs (spec Appendix D);
   poses where nothing touches the floor supply it.
 - **Channel.** Packet loss, jitter and send rate, with four presets.
-- **Avatar.** A stick figure with a part for every data type, or your own `.vrm` (VRM 1.0 or
-  0.x). The file is read in the browser and sent nowhere.
+- **Avatar.** A robot modelled in code with a part for every data type, or your own `.vrm`
+  (VRM 1.0 or 0.x), which is read in the browser and sent nowhere. The robot's lines of light are teal
+  on its left and pink on its right.
 - **Views.** Drag to turn both cameras, double-click to reset; the view selector holds a close-up
   of the hands, the feet or the face.
 - **Links.** `?tracker=<id>&pose=<id>&fingers=joints&look=hands|feet|head&extra=<bones>&values=<expressions>`.

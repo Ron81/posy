@@ -21,6 +21,9 @@ No change to frames or messages.
 - **`docs/PRIORITIES.md`**: how a proposal is weighed.
 
 ### Changed
+- **Loopback demo**: a robot modelled in code takes the place of the stick figure. Its face shows every
+  expression weight, its legs are those of the reference skeleton of the pose vectors, and its left
+  and right side differ in colour. In the seated poses the hands lie on the thighs.
 - **§5.4** says which way `z` counts: a larger value is further from the viewer. It had a unit and no
   direction. `docs/DECISIONS.md` 0020.
 - **§4** names the parent of every bone. §3.1 composes rotations along parents that no table gave.

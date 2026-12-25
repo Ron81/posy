@@ -114,10 +114,12 @@ const armsDown = (deg = 76): Bones => ({ leftUpperArm: [['z', -deg]], rightUpper
 
 // Hands resting on the lap: upper arms slightly forward, elbows bent forward.
 const handsOnLap: Bones = {
-  leftUpperArm: [['x', -22], ['z', -78]],
-  rightUpperArm: [['x', -22], ['z', 78]],
-  leftLowerArm: [['y', -62]],
-  rightLowerArm: [['y', 62]],
+  leftUpperArm: [['x', -14], ['y', -14], ['z', -84]],
+  rightUpperArm: [['x', -14], ['y', 14], ['z', 84]],
+  leftLowerArm: [['y', -46], ['x', 85]], // palms down
+  rightLowerArm: [['y', 46], ['x', 85]],
+  leftHand: [['z', 26]],
+  rightHand: [['z', -26]],
 };
 
 // Breathing and a slow look-around, so a held pose does not look frozen.
@@ -340,10 +342,9 @@ const BODY: Pose[] = [
     at: (t) => ({
       bones: merge(
         { leftLowerLeg: [['x', 90]], rightLowerLeg: [['x', 90]], leftFoot: [['x', 80]], rightFoot: [['x', 80]] },
-        handsOnLap,
+        armsDown(80),
         alive(t),
       ),
-      fingers: both(FLAT),
     }),
   },
   {

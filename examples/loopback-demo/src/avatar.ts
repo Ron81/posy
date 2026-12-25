@@ -1,8 +1,8 @@
 // Avatars that a decoded Posy Frame can drive. Two implementations share one
 // interface so the rest of the app never cares which is on screen:
-//   - StickFigure: built from primitives, always available, zero assets. It has a part
-//     for every data type on the wire, so each one can be seen without loading a model.
-//   - VrmAvatar:   wraps a user-loaded .vrm via @pixiv/three-vrm.
+//   - Robot (robot.ts): modelled in code, always available, zero assets. It has a part for
+//     every data type on the wire, so each one can be seen without loading a model.
+//   - VrmAvatar: wraps a user-loaded .vrm via @pixiv/three-vrm.
 //
 // Each avatar reports which data types it can show (`caps`). The sender declares only
 // those (spec §2.1), so a part the avatar lacks is never transmitted.
@@ -16,7 +16,7 @@ import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneJoint, VRMHumanB
 import type { Frame } from 'posy';
 import { BIT, SLOT } from './bones.ts';
 import type { DataType, ExtraDecl } from './declare.ts';
-import { handJoints, measureThumbs, REFERENCE_THUMBS, type ThumbRest } from './hands.ts';
+import { handJoints, measureThumbs, type ThumbRest } from './hands.ts';
 
 export interface Avatar {
   readonly object: THREE.Object3D;
@@ -24,6 +24,8 @@ export interface Avatar {
   readonly caps: ReadonlySet<DataType>;
   /** Top of the head above the floor in metres, for camera framing. */
   readonly height: number;
+  /** Where a close-up of the head looks, and from how far, in metres; from the height where not given. */
+  readonly headView?: { y: number; dist: number };
   /**
    * What a sender with this avatar can declare as extras (spec §2.6): the file's own names.
    * `bones` lists a bone before the bones below it, and `boneLevels` gives for each how
@@ -44,10 +46,9 @@ export interface Avatar {
 const _q = new THREE.Quaternion();
 const _w = new THREE.Quaternion();
 const _v = new THREE.Vector3();
-const DEG = Math.PI / 180;
 
 /** Hips height as a fraction of standing (§5.4). No root block → standing. */
-const hipsRatio = (frame: Frame): number => (frame.root?.h ?? 0x8000) / 0x8000;
+export const hipsRatio = (frame: Frame): number => (frame.root?.h ?? 0x8000) / 0x8000;
 
 // §3.3: an absent bone holds its rest rotation. That is the identity except for the arms,
 // which hang at the side. The literals are the spec's.
@@ -59,7 +60,7 @@ const REST_ROTATION = new Map<number, [number, number, number, number]>([
 ]);
 
 /** The bone's rotation from the frame, or its non-identity rest rotation. False = identity. */
-function frameQuat(frame: Frame, bit: number, out: THREE.Quaternion): boolean {
+export function frameQuat(frame: Frame, bit: number, out: THREE.Quaternion): boolean {
   const q = frame.bones.get(bit);
   if (q) {
     out.set(q.x, q.y, q.z, q.w);
@@ -100,246 +101,17 @@ const VRM_BONE: Array<[number, VRMHumanBoneName]> = [
 // ---------------------------------------------------------------------------
 
 /** A VRM-Sync slot as 0 … 1 (§5.6). No expression block → 0. */
-const slot = (frame: Frame, index: number): number => (frame.expressions?.weights[index] ?? 0) / 255;
+export const slot = (frame: Frame, index: number): number => (frame.expressions?.weights[index] ?? 0) / 255;
 
 // The tongue is no VRM preset and has no slot (§5.6): an avatar that has one offers it as
 // an extra value under its own name, here and on a loaded model alike (§2.6).
-const TONGUE = 'tongueOut';
+export const TONGUE = 'tongueOut';
 
 /** Gaze in degrees, [left, up] (§5.6: ±127 is ±45°). */
-const gaze = (frame: Frame): [number, number] => [
+export const gaze = (frame: Frame): [number, number] => [
   ((frame.expressions?.gazeYaw ?? 0) / 127) * 45,
   ((frame.expressions?.gazePitch ?? 0) / 127) * 45,
 ];
-
-// ---------------------------------------------------------------------------
-// Stick figure
-// ---------------------------------------------------------------------------
-
-/** A jointed humanoid made of boxes and spheres. Bones map bit → pivot group. */
-export class StickFigure implements Avatar {
-  readonly object = new THREE.Group();
-  readonly caps: ReadonlySet<DataType> = new Set<DataType>(['bones', 'legs', 'toes', 'root', 'fingers', 'finger_bones', 'expressions']);
-  /** The figure is the humanoid core, and a tongue. */
-  readonly extras = { bones: [], boneLevels: [], values: [TONGUE] };
-  /** Its thumbs are built along the reference direction. */
-  readonly thumbRest = REFERENCE_THUMBS;
-  readonly height = 1.75;
-  private static readonly HIP_HEIGHT = 0.9;
-  private readonly hips = new THREE.Group();
-  private readonly pivots = new Map<number, THREE.Object3D>();
-  private readonly rest = new Map<number, THREE.Quaternion>();
-  /** Finger joints by VRM humanoid bone name. */
-  private readonly fingers = new Map<string, THREE.Object3D>();
-  private readonly eyes: THREE.Object3D[] = []; // left, right: scaled shut by the lids
-  private readonly pupils: THREE.Object3D[] = [];
-  private readonly mouth: THREE.Object3D;
-  private readonly tongue = new THREE.Group();
-
-  constructor() {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x8ab4f8, roughness: 0.6 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xf0d9c0, roughness: 0.7 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x222222 });
-
-    const bone = (len: number, r = 0.05) => {
-      const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), mat);
-      m.position.y = len / 2; // grow upward from the pivot
-      return m;
-    };
-    const pivot = (bit: number, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
-      const g = new THREE.Group();
-      g.position.set(x, y, z);
-      parent.add(g);
-      this.pivots.set(bit, g);
-      this.rest.set(bit, g.quaternion.clone());
-      return g;
-    };
-
-    // Torso up the spine.
-    const hips = this.hips;
-    hips.position.y = StickFigure.HIP_HEIGHT;
-    this.object.add(hips);
-
-    const spine = pivot(BIT.spine, hips, 0, 0, 0);
-    spine.add(bone(0.28));
-    const chest = pivot(BIT.chest, spine, 0, 0.28, 0);
-    chest.add(bone(0.22));
-    const neck = pivot(BIT.neck, chest, 0, 0.22, 0);
-    neck.add(bone(0.08, 0.035));
-    const head = pivot(BIT.head, neck, 0, 0.08, 0);
-    const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 24, 24), skin);
-    headMesh.position.y = 0.13;
-    head.add(headMesh);
-
-    // Face, on the front (+Z) of the head sphere. +X is the avatar's left.
-    const white = new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.4 });
-    for (const side of [1, -1]) {
-      const eye = new THREE.Group();
-      eye.position.set(0.048 * side, 0.155, 0.114);
-      eye.rotation.y = 0.38 * side; // face outward along the sphere, not straight ahead
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.027, 16, 12), white);
-      ball.scale.z = 0.45;
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), dark);
-      pupil.position.z = 0.011;
-      pupil.scale.z = 0.5;
-      eye.add(ball, pupil);
-      head.add(eye);
-      this.eyes.push(eye);
-      this.pupils.push(pupil);
-    }
-    this.mouth = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x4a1f1f }));
-    this.mouth.position.set(0, 0.078, 0.1215);
-    this.mouth.rotation.x = 0.4; // lie on the sphere below its middle
-    this.mouth.scale.set(0.034, 0.004, 1); // shut, until the first frame says otherwise
-    head.add(this.mouth);
-    const tongueMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.03, 0.009, 0.055),
-      new THREE.MeshStandardMaterial({ color: 0xe46a7a, roughness: 0.5 }),
-    );
-    tongueMesh.position.z = 0.0275; // grows forward out of the mouth
-    this.tongue.add(tongueMesh);
-    this.tongue.position.set(0, 0.074, 0.118);
-    this.tongue.scale.z = 0.001;
-    this.tongue.visible = false;
-    head.add(this.tongue);
-
-    // Arms. Shoulder pivots hang off the chest; +X is the avatar's left.
-    const arm = (shoulderBit: number, upperBit: number, lowerBit: number, handBit: number, side: number) => {
-      const sh = pivot(shoulderBit, chest, 0.02 * side, 0.2, 0);
-      const upper = pivot(upperBit, sh, 0.16 * side, 0, 0);
-      const upperMesh = bone(0.26, 0.045);
-      upperMesh.rotation.z = side * Math.PI / 2; // lay the capsule along ∓X
-      upperMesh.position.set(0.13 * side, 0, 0);
-      upper.add(upperMesh);
-      const lower = pivot(lowerBit, upper, 0.26 * side, 0, 0);
-      const lowerMesh = bone(0.24, 0.04);
-      lowerMesh.rotation.z = side * Math.PI / 2;
-      lowerMesh.position.set(0.12 * side, 0, 0);
-      lower.add(lowerMesh);
-      this.buildHand(pivot(handBit, lower, 0.26 * side, 0, 0), side, skin);
-    };
-    arm(BIT.leftShoulder, BIT.leftUpperArm, BIT.leftLowerArm, BIT.leftHand, 1);
-    arm(BIT.rightShoulder, BIT.rightUpperArm, BIT.rightLowerArm, BIT.rightHand, -1);
-
-    // Legs hang off the hips: 0.05 + 0.40 + 0.37 + 0.08 (ankle) = the 0.9 m hip height.
-    const boneDown = (len: number, r: number) => {
-      const m = bone(len, r);
-      m.position.y = -len / 2;
-      return m;
-    };
-    const leg = (upperBit: number, lowerBit: number, footBit: number, toesBit: number, side: number) => {
-      const upper = pivot(upperBit, hips, 0.09 * side, -0.05, 0);
-      upper.add(boneDown(0.4, 0.055));
-      const lower = pivot(lowerBit, upper, 0, -0.4, 0);
-      lower.add(boneDown(0.37, 0.045));
-      const foot = pivot(footBit, lower, 0, -0.37, 0);
-      // Heel to the ball of the foot; sole 0.08 below the ankle, toes toward +Z.
-      const footMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.15), mat);
-      footMesh.position.set(0, -0.05, 0.025);
-      foot.add(footMesh);
-      // The toes are one piece per foot: that is what the wire carries (bits 12 and 16).
-      const toes = pivot(toesBit, foot, 0, -0.06, 0.1);
-      const toesMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.04, 0.07), skin);
-      toesMesh.position.z = 0.035;
-      toes.add(toesMesh);
-    };
-    leg(BIT.leftUpperLeg, BIT.leftLowerLeg, BIT.leftFoot, BIT.leftToes, 1);
-    leg(BIT.rightUpperLeg, BIT.rightLowerLeg, BIT.rightFoot, BIT.rightToes, -1);
-  }
-
-  // A hand in the T-pose as VRM has it: palm down, fingers along the arm (±X), the thumb
-  // in the plane of the palm pointing forward and outward. Every joint rests at identity,
-  // like the bones of a normalized rig, so §5.5 applies to it unchanged.
-  private buildHand(wrist: THREE.Object3D, side: number, skin: THREE.Material): void {
-    const name = side > 0 ? 'left' : 'right';
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.022, 0.08), skin);
-    palm.position.x = 0.0425 * side;
-    wrist.add(palm);
-
-    /** A chain of joints from `at` (in the wrist's frame), each segment along (dx, 0, dz). */
-    const chain = (finger: string, joints: string[], at: [number, number, number], lens: number[], dx: number, dz: number, thick: number) => {
-      let parent = wrist;
-      joints.forEach((joint, i) => {
-        const g = new THREE.Group();
-        g.position.set(...at);
-        parent.add(g);
-        this.fingers.set(`${name}${finger}${joint}`, g);
-        const m = new THREE.Mesh(new THREE.BoxGeometry(lens[i] - 0.003, thick, thick), skin);
-        m.position.set((dx * lens[i]) / 2, 0, (dz * lens[i]) / 2);
-        m.rotation.y = -Math.atan2(dz, dx); // long side of the box along the segment
-        g.add(m);
-        parent = g;
-        at = [dx * lens[i], 0, dz * lens[i]];
-      });
-    };
-    const three = ['Proximal', 'Intermediate', 'Distal'];
-    const finger = (which: string, z: number, scale: number) =>
-      chain(which, three, [0.085 * side, 0, z], [0.04 * scale, 0.026 * scale, 0.02 * scale], side, 0, 0.015);
-    finger('Index', 0.03, 0.95); // the index finger is on the thumb side, +Z
-    finger('Middle', 0.01, 1);
-    finger('Ring', -0.01, 0.95);
-    finger('Little', -0.03, 0.78);
-    chain('Thumb', ['Metacarpal', 'Proximal', 'Distal'], [0.015 * side, 0, 0.036], [0.032, 0.03, 0.025], side * Math.SQRT1_2, Math.SQRT1_2, 0.018);
-  }
-
-  applyPose(frame: Frame, smoothing: number, extra?: ExtraDecl): void {
-    const ease = (now: number, target: number) => now + (target - now) * smoothing;
-
-    for (const [bit, pivotNode] of this.pivots) {
-      const rest = this.rest.get(bit)!;
-      if (frameQuat(frame, bit, _q)) {
-        // Target = rest * decoded, so the animator's rotations are relative to
-        // the figure's neutral pose.
-        _q.premultiply(rest);
-      } else {
-        _q.copy(rest);
-      }
-      pivotNode.quaternion.slerp(_q, smoothing);
-    }
-    // Hips height: `h` scales this figure's own standing hip height (§8.5).
-    this.hips.position.y = ease(this.hips.position.y, StickFigure.HIP_HEIGHT * hipsRatio(frame));
-
-    for (const [bone, q] of handJoints(frame, this.thumbRest)) {
-      this.fingers.get(bone)?.quaternion.slerp(_q.set(q.x, q.y, q.z, q.w), smoothing);
-    }
-
-    // Lids squash the eye; gaze moves the pupil on it (left and up positive).
-    const [yaw, pitch] = gaze(frame);
-    [SLOT.blinkLeft, SLOT.blinkRight].forEach((lid, i) => {
-      this.eyes[i].scale.y = ease(this.eyes[i].scale.y, 1 - 0.92 * slot(frame, lid));
-      this.pupils[i].position.x = ease(this.pupils[i].position.x, 0.014 * Math.sin(yaw * DEG));
-      this.pupils[i].position.y = ease(this.pupils[i].position.y, 0.014 * Math.sin(pitch * DEG));
-    });
-
-    // Mouth: the vowels and surprise open it; a smile and the spread vowels widen it,
-    // the rounded ones narrow it.
-    const s = (name: keyof typeof SLOT) => slot(frame, SLOT[name]);
-    const open = Math.max(s('aa'), 0.8 * s('oh'), 0.55 * s('ou'), 0.35 * s('ih'), 0.3 * s('ee'), 0.7 * s('surprised'));
-    const wide = 1 + 0.55 * s('happy') + 0.4 * s('ee') + 0.2 * s('ih') - 0.5 * s('ou') - 0.3 * s('oh');
-    this.mouth.scale.x = ease(this.mouth.scale.x, 0.034 * wide);
-    this.mouth.scale.y = ease(this.mouth.scale.y, 0.004 + 0.034 * open);
-
-    // Tongue: a declared extra value; its length is the protrusion.
-    const i = extra?.values.indexOf(TONGUE) ?? -1;
-    const out = i < 0 ? 0 : (frame.extra?.values[i] ?? 0) / 255;
-    this.tongue.scale.z = ease(this.tongue.scale.z, Math.max(out, 0.001));
-    this.tongue.visible = this.tongue.scale.z > 0.03;
-  }
-
-  update(): void {
-    /* nothing time-based to advance */
-  }
-
-  dispose(): void {
-    this.object.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      mesh.geometry?.dispose?.();
-      const m = mesh.material;
-      if (Array.isArray(m)) m.forEach((x) => x.dispose());
-      else m?.dispose?.();
-    });
-  }
-}
 
 // ---------------------------------------------------------------------------
 // VRM

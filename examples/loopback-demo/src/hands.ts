@@ -18,7 +18,7 @@ export interface ThumbRest {
 }
 
 const IDENTITY: Quat = { x: 0, y: 0, z: 0, w: 1 };
-/** A hand whose thumbs rest like the reference hand's: the stick figure. */
+/** A hand whose thumbs rest like the reference hand's: the robot. */
 export const REFERENCE_THUMBS: ThumbRest = { left: IDENTITY, right: IDENTITY };
 
 /**
