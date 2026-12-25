@@ -9,6 +9,9 @@ import { SLOT } from './bones.ts';
 import type { BodyPose } from './poses.ts';
 import type { ExtraDecl } from './declare.ts';
 
+/** The performer starts in the middle of a playspace six metres wide. */
+export const PLAYSPACE = { playspace: { w: 1920, h: 1080 }, playspace_m: { w: 6 } };
+
 let seq = 0;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -40,7 +43,12 @@ export function poseAt(tSec: number, body: BodyPose): Frame {
     seq: seq++ & 0xffff,
     timestampMs: Math.floor(tSec * 1000) >>> 0,
     bones: body.joints ? new Map([...body.bones, ...body.joints]) : body.bones,
-    root: { x: 0x8000, y: 0x8000, z: 0, h: body.h },
+    root: {
+      x: Math.round((body.place[0] / PLAYSPACE.playspace_m.w + 0.5) * 65535),
+      y: 0x8000,
+      z: Math.round(body.place[1] * 1000), // millimetres, larger = further from the viewer (§5.4)
+      h: body.h,
+    },
     // A pose given joint by joint carries no block: a frame has one or the other (§5.5).
     fingers: body.joints ? undefined : body.fingers,
     expressions: { perfectSync: false, weights, gazeYaw: i8(yaw / 45), gazePitch: i8(pitch / 45) },

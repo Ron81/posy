@@ -4,6 +4,7 @@ export const BIT = {
   hips: 0,
   spine: 1,
   chest: 2,
+  upperChest: 3,
   neck: 4,
   head: 5,
   leftUpperLeg: 9,

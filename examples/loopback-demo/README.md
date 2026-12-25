@@ -17,6 +17,8 @@ room receives. Everything runs in one browser tab; there is no server.
   them.
 - **Hips height.** The sender estimates `h` from the lowest point of the legs (spec Appendix D);
   poses where nothing touches the floor supply it.
+- **Recording.** Keeps the sent frames as a `.posy` file (`spec/Posy-Recording.md`, a draft), saves
+  it, opens one and plays it on the right. The frames are recorded before the channel.
 - **Channel.** Packet loss, jitter and send rate, with four presets.
 - **Avatar.** A robot modelled in code with a part for every data type, or your own `.vrm`
   (VRM 1.0 or 0.x), which is read in the browser and sent nowhere. The robot's lines of light are teal

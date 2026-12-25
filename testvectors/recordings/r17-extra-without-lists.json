@@ -1,0 +1,7 @@
+{
+  "name": "r17-extra-without-lists",
+  "description": "sends has extra, but there are no lists.",
+  "size": 106,
+  "expect": "reject",
+  "reason": "sends has extra, but there are no lists."
+}

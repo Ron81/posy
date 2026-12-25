@@ -1,0 +1,7 @@
+{
+  "name": "r13-header-not-json",
+  "description": "The header is no JSON object.",
+  "size": 59,
+  "expect": "reject",
+  "reason": "The header is no JSON object."
+}

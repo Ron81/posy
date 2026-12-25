@@ -1,0 +1,7 @@
+{
+  "name": "r15-no-avatar-type",
+  "description": "avatar_type is missing.",
+  "size": 77,
+  "expect": "reject",
+  "reason": "avatar_type is missing."
+}

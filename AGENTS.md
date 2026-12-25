@@ -19,6 +19,7 @@ Section numbers are headings in `spec/Posy.md` (`## 5.` … `### 5.3`). Read §0
 | Sender | §1.1, §2, §3, §4, §5, §7, §8.5 | `testvectors/poses/`, `schemas/signaling.schema.json` |
 | Receiver that shows an avatar | §1.1, §1.3, §2, §3, §4, §5, §8, §9 | `testvectors/frames/`, `testvectors/poses/` |
 | Server | §1, §2, §5.1, §5.2, §5.7, §9 | `testvectors/relay/`, `schemas/signaling.schema.json` |
+| Write or play recordings (a draft) | [`spec/Posy-Recording.md`](spec/Posy-Recording.md), §2.6, §5 | `testvectors/recordings/`, `schemas/recording.schema.json` |
 | Tool that analyses streams | §2.6, §3.1, §3.3, §4, §5, §9 | `testvectors/frames/` |
 | Change to Posy itself | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/PRIORITIES.md`](docs/PRIORITIES.md), §9 | see below |
 

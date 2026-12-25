@@ -33,6 +33,59 @@ with `x` to the right and `y` down it makes the usual axes of an image with dept
 
 ---
 
+## 0019 — Recordings: a file format of its own
+
+**Date:** 2026-12-24 · **Status:** Proposed · **Affects:** `spec/Posy-Recording.md`, §2.1, §5.4
+
+### Context
+
+A Posy frame does not describe itself: the size of the extras block comes from the declaration
+(§2.6), the position from the playspace (§5.4), the hips height from the avatar type (§5.4). Frames
+written to a file without these cannot be played later. An implementation wants to keep and share
+motions of several minutes, recorded from a camera or converted from other formats, to start them
+before the whole file has arrived and to jump inside them. Without a common format each application
+would write its own.
+
+The position has no scale either: `x` and `y` are fractions of a playspace given in units without a
+size. A dance that travels cannot be converted, and a receiver that draws the room to scale cannot
+place a sender.
+
+### Decision
+
+- A small container in a document of its own: a preamble, a JSON header, the frames unchanged with
+  3 bytes each in front, an optional index at the end.
+- The format has no version of its own. It goes with the major version of Posy: V1 for every 1.x
+  release, V2 with `posy/2`. Within V1 it only gains things.
+- A declaration in a file applies from its position, not from `since`: the writer has resolved it,
+  and a reader that starts in the middle needs no timestamps to find it.
+- `playspace_m` gives the width of the playspace in metres, with one name and one meaning in the
+  file and in `session`. The height follows from the ratio of `playspace`.
+- The document stays a draft until a live recording and a converted dance of several minutes have
+  been played from it.
+
+### Alternatives rejected
+
+- *Naming only what a recording must contain.* Every application would then have a format of its
+  own, and none could open the file of another.
+- *MCAP.* An open container that can hold the frames. It adds 31 bytes per frame in place of 3 and
+  a library to every reader, for functions a motion of some minutes does not need. A recording can
+  be repacked into it without loss.
+- *VRMA, BVH, FBX, VMD.* They hold animation curves, not frames: declared extras, the gaze or the
+  face are missing depending on the format, and a stream would have to be converted.
+- *A version number of its own.* Two numbers to keep in step, for a file that is nothing but a
+  Posy stream.
+- *A scale in the root block.* Every frame would pay for a value that does not change, and the
+  layout is frozen.
+
+### Consequences
+
+- V1 files have to stay readable for as long as 1.x is supported.
+- The precision is that of the wire (§5.3). A recording is for playing; an authored motion keeps its
+  source, and lossless capture stays with other formats.
+- A 1.5.0 client ignores `playspace_m` in `session` (§2.7) and shows what it showed before.
+
+---
+
 ## 0018 — 1.5.0 freezes the format
 
 **Date:** 2026-11-11 · **Status:** Accepted · **Affects:** Status, §2, §5.1, §9, the `version` byte

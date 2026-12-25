@@ -7,6 +7,11 @@ export { encode, PosyEncodeError } from './encode.js';
 export { decode, timestampOf, PosyDecodeError } from './decode.js';
 export { checkFrame, grantDeclaration } from './relay.js';
 export type { FrameVerdict, ServerLimits } from './relay.js';
+export type { RecordedFrame, RecordingDeclaration, RecordingHeader, RecordingIndexEntry } from './recording.js';
+export {
+  RecordingReader, RecordingWriter, PosyRecordingError, RECORDING_TRAILER_SIZE,
+  findRecordingEntry, readRecording, readRecordingIndex, readRecordingTrailer,
+} from './recording.js';
 export { BONE_NAMES, BLENDSHAPE_NAMES, STANDARD_SYNC_NAMES, FINGER_BLOCK_FIELDS, DATA_TYPES, ERROR_CODES } from './tables.generated.js';
 
 import type { Quat } from './quat.js';

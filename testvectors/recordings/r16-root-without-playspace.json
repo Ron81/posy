@@ -1,0 +1,7 @@
+{
+  "name": "r16-root-without-playspace",
+  "description": "sends has root, but there is no playspace.",
+  "size": 105,
+  "expect": "reject",
+  "reason": "sends has root, but there is no playspace."
+}

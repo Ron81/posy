@@ -1,0 +1,7 @@
+{
+  "name": "r12-header-too-long",
+  "description": "The stated header length is above 1 MiB.",
+  "size": 98,
+  "expect": "reject",
+  "reason": "The stated header length is above 1 MiB."
+}

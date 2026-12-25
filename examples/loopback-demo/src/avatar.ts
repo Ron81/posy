@@ -13,13 +13,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneJoint, VRMHumanBoneName } from '@pixiv/three-vrm';
-import type { Frame } from 'posy';
+import { BLENDSHAPE_NAMES, type Frame } from 'posy';
 import { BIT, SLOT } from './bones.ts';
 import type { DataType, ExtraDecl } from './declare.ts';
 import { handJoints, measureThumbs, type ThumbRest } from './hands.ts';
 
 export interface Avatar {
   readonly object: THREE.Object3D;
+  /** What a recording calls this kind of avatar (spec/Posy-Recording.md, section 2). */
+  readonly type: string;
   /** Data types this avatar can show. */
   readonly caps: ReadonlySet<DataType>;
   /** Top of the head above the floor in metres, for camera framing. */
@@ -72,10 +74,13 @@ export function frameQuat(frame: Frame, bit: number, out: THREE.Quaternion): boo
   return true;
 }
 
-// Bone bit → three-vrm humanoid bone name, for the bones the animator drives.
+// Bone bit → three-vrm humanoid bone name. The animator leaves the hips and the upper chest
+// at rest; a recording from elsewhere may turn them.
 const VRM_BONE: Array<[number, VRMHumanBoneName]> = [
+  [BIT.hips, VRMHumanBoneName.Hips],
   [BIT.spine, VRMHumanBoneName.Spine],
   [BIT.chest, VRMHumanBoneName.Chest],
+  [BIT.upperChest, VRMHumanBoneName.UpperChest],
   [BIT.neck, VRMHumanBoneName.Neck],
   [BIT.head, VRMHumanBoneName.Head],
   [BIT.leftShoulder, VRMHumanBoneName.LeftShoulder],
@@ -100,8 +105,19 @@ const VRM_BONE: Array<[number, VRMHumanBoneName]> = [
 // What a receiver works out from the blocks, for either avatar
 // ---------------------------------------------------------------------------
 
+// A recording may hold Perfect-Sync frames (§5.6), which the demo's own sender never makes.
+// On an avatar without those 52 shapes the lids, the jaw and the smile stand in for them.
+const STAND_IN = new Map<number, number>(
+  ([['blinkLeft', 'eyeBlinkLeft'], ['blinkRight', 'eyeBlinkRight'], ['aa', 'jawOpen'], ['ou', 'mouthPucker'], ['happy', 'mouthSmileLeft']] as const).map(
+    ([to, from]) => [SLOT[to], (BLENDSHAPE_NAMES as readonly string[]).indexOf(from)],
+  ),
+);
+
 /** A VRM-Sync slot as 0 … 1 (§5.6). No expression block → 0. */
-export const slot = (frame: Frame, index: number): number => (frame.expressions?.weights[index] ?? 0) / 255;
+export function slot(frame: Frame, index: number): number {
+  const face = frame.expressions;
+  return ((face?.perfectSync ? face.weights[STAND_IN.get(index) ?? -1] : face?.weights[index]) ?? 0) / 255;
+}
 
 // The tongue is no VRM preset and has no slot (§5.6): an avatar that has one offers it as
 // an extra value under its own name, here and on a loaded model alike (§2.6).
@@ -138,12 +154,15 @@ interface ExtraBone {
 
 export class VrmAvatar implements Avatar {
   readonly object: THREE.Object3D;
+  readonly type: string;
   readonly caps: ReadonlySet<DataType>;
   readonly extras: { bones: string[]; boneLevels: number[]; values: string[] };
   private readonly extraBones = new Map<string, ExtraBone>();
   /** Spring bone joints taken out while their bone is driven by the sender (§5.8). */
   private readonly parked = new Map<string, VRMSpringBoneJoint[]>();
   private drivenDecl: ExtraDecl | undefined;
+  /** The last frame drove the 52 shapes. */
+  private fullFace = false;
   readonly height: number;
   readonly thumbRest: ThumbRest;
   private readonly rest = new Map<VRMHumanBoneName, THREE.Quaternion>();
@@ -157,6 +176,8 @@ export class VrmAvatar implements Avatar {
    * "Surprised".
    */
   private readonly expressions = new Map<string, string>();
+  /** The model's expressions for the 52 weights of Perfect-Sync, if it has them all. */
+  private readonly perfectSync: string[] | null;
   // A VRM 0.x model faces −Z, and three-vrm leaves its normalized rig in that space. The
   // model is turned half a turn about Y to face +Z (§3.2); a rotation given in avatar
   // space (§3.1) then has its X and Z components negated in the rig's space.
@@ -164,6 +185,7 @@ export class VrmAvatar implements Avatar {
 
   private constructor(private readonly vrm: VRM) {
     this.xz = vrm.meta.metaVersion === '0' ? -1 : 1;
+    this.type = vrm.meta.metaVersion === '0' ? 'vrm0' : 'vrm1';
     VRMUtils.rotateVRM0(vrm); // no effect on a VRM 1.0 model
     this.object = vrm.scene;
     const node = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name);
@@ -181,6 +203,8 @@ export class VrmAvatar implements Avatar {
       const slot = VRM_EXPRESSIONS.find((name) => name.toLowerCase() === e.expressionName.toLowerCase());
       if (slot && !this.expressions.has(slot)) this.expressions.set(slot, e.expressionName);
     }
+    const shapes = BLENDSHAPE_NAMES.map((name) => em?.expressions.find((e) => e.expressionName.toLowerCase() === name.toLowerCase())?.expressionName);
+    this.perfectSync = shapes.every((n) => n !== undefined) ? shapes : null;
 
     vrm.scene.updateMatrixWorld(true);
     this.height = (node(VRMHumanBoneName.Head)?.getWorldPosition(_v).y ?? 1.4) + 0.2;
@@ -316,15 +340,21 @@ export class VrmAvatar implements Avatar {
       const now = em.getValue(name) ?? 0;
       em.setValue(name, now + (target - now) * smoothing);
     };
-    const left = slot(frame, SLOT.blinkLeft);
-    const right = slot(frame, SLOT.blinkRight);
+    // With all 52 shapes on the model, a Perfect-Sync face needs no preset.
+    const full = this.perfectSync !== null && frame.expressions?.perfectSync === true;
+    if (full) this.perfectSync!.forEach((name, i) => ease(name, frame.expressions!.weights[i] / 255));
+    else if (this.fullFace) for (const name of this.perfectSync!) em.setValue(name, 0);
+    this.fullFace = full;
+    const preset = (index: number) => (full ? 0 : slot(frame, index));
+    const left = preset(SLOT.blinkLeft);
+    const right = preset(SLOT.blinkRight);
     if (this.lids) {
       ease('blinkLeft', left);
       ease('blinkRight', right);
     } else {
       ease('blink', Math.max(left, right));
     }
-    for (const [name, own] of this.expressions) ease(own, slot(frame, SLOT[name as (typeof VRM_EXPRESSIONS)[number]]));
+    for (const [name, own] of this.expressions) ease(own, preset(SLOT[name as (typeof VRM_EXPRESSIONS)[number]]));
 
     // three-vrm takes gaze in degrees: yaw positive to the avatar's left as in §5.6, but
     // pitch positive downward, the opposite of §5.6.

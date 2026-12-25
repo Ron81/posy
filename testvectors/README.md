@@ -176,6 +176,37 @@ and unlike a receiver it refuses what it does not know.
 | `allowed` | the resulting grant, compared as a set; `null` when rejected |
 | `error` | the code of the answer when rejected |
 
+## `recordings/`
+
+Files of the recording format (`spec/Posy-Recording.md`, a draft). Each vector is a pair: `rNN-name.posy` and `rNN-name.json` (what a reader has to find in it).
+
+```jsonc
+{
+  "name": "r01-complete",
+  "description": "…",
+  "size": 542,                              // bytes
+  "expect": "accept",                       // or "reject", then with a "reason" and nothing below
+  "header": { },                            // the header as parsed
+  "declarations": { "277": { } },           // declaration records that are valid, by their offset
+  "frames": [                               // the frames a reader plays, in order
+    { "time_ms": 0, "offset": 192, "declaration": 0 }   // playback time; offset of the record; offset of its declaration, 0 = header
+  ],
+  "complete": true,                         // the type 0 record is there
+  "index": null                             // or the entries: { "time_ms", "frame", "declaration", "root" }; null also when it has to be ignored
+}
+```
+
+| Vector | What it tests |
+|---|---|
+| `r01-complete` | Every part of the format: a second declaration with extras, timestamps that wrap, frames without a root block, the index |
+| `r02-broken-off` | `r01` cut in the middle of its last frame: the whole frames play |
+| `r03-later-additions` | A header field, a data type and a record type this revision does not know, reserved bytes that are not 0, bytes after the end: all ignored |
+| `r04-skipped-records` | Frames that are too short, empty, of version 4, out of order, or behind a declaration that is not valid: skipped, the rest plays |
+| `r05-bad-index` | `r01` with an index entry that points behind the file: the index is ignored |
+| `r10` … `r17` | Files a reader **must refuse**: wrong magic, major version 2, a header above 1 MiB, a header that is no JSON, `posy/2`, and required fields that are missing |
+
+Feed a file in pieces of any size as well: the frames must be the same.
+
 ## `quaternions.csv`
 
 ```

@@ -220,6 +220,12 @@ Server → Client:
   `true` from the first `session`; a direct link, a one-sender-per-socket WebSocket and a
   single-client loop leave it `false`. It is a connection property, like `transport`, and is
   independent of `allowed`.
+- `playspace_m` (optional, added after 1.5.0) gives the playspace a scale: its width in metres,
+  `"playspace_m": { "w": 6.0 }`. One unit of `playspace` is then `playspace_m.w / playspace.w`
+  metres on both axes, so the height in metres follows. A receiver that draws the room to scale
+  moves an avatar by the distance its sender moved; a sender that knows its position in metres
+  converts it the same way. When absent, the playspace has no scale and each application chooses
+  its own, as before.
 - `caps.sends` is the sender's **declaration**: the complete list of data types it will
   transmit. It MUST be the intersection of what the sender's capture pipeline delivers and
   what its current avatar can show. A type the avatar cannot show (no toe bones, no ARKit
@@ -901,7 +907,8 @@ well below tracker noise.
 
 `x`, `y` and `z` place the avatar in the room. Coordinates are normalised against the
 `playspace` announced in `session`, so the server can resize the playspace without a
-format change. Receivers MUST clamp to range.
+format change. Receivers MUST clamp to range. If the session states `playspace_m` (§2.1), `x`
+and `y` also give the position in metres.
 
 `z` counts from the place where the avatar stands when it has no depth: a positive value is
 further from the viewer, a negative one nearer. The viewer is the one who sees the playspace with

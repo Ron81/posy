@@ -5,7 +5,7 @@ The spec follows the versioning rules in §9 (major version = channel protocol s
 
 ## [Unreleased]
 
-No change to frames or messages.
+No byte of a frame changes. The one addition to a message is the optional `playspace_m`, a draft.
 
 ### Added
 - **`AGENTS.md`**: what to read and what to check for each job (codec, sender, receiver, server,
@@ -23,6 +23,26 @@ No change to frames or messages.
   room as robots, with poses to choose from and a head that follows the mouse. Until now no example
   ran between two computers. Its relay and receiver come from an application that uses Posy and pass
   the relay and finger vectors; CI runs its tests.
+
+### Added, draft
+Not official yet. A peer of 1.5.0 is not affected (§2.7).
+
+- **A file format for recordings**, `spec/Posy-Recording.md` (V1, `.posy`, `application/vnd.posy`):
+  one sender's frames unchanged, with the declaration they follow, the avatar type and the
+  playspace. A file can be played while it is still arriving, stays usable when it breaks off, and
+  has an optional index for jumping. It becomes official once a live recording and a converted
+  dance of several minutes have been played from it. Through a long gap a player holds the pose.
+  `docs/DECISIONS.md` 0019.
+- **`playspace_m`** (§2.1, §5.4): an optional field of `session` that gives the width of the
+  playspace in metres. The root block carried a position without a scale, so a receiver could not
+  tell how far a step goes. The recording header has the same field.
+- `schemas/recording.schema.json` for the JSON parts of a recording; `playspace_m` in
+  `schemas/signaling.schema.json`.
+- Codec: `RecordingWriter`, `RecordingReader`, `readRecording` and the index functions.
+- `testvectors/recordings/`: 5 files to read and 8 to refuse.
+- **Loopback demo**: records what is sent, saves it, opens a `.posy` file and plays it. For files
+  from elsewhere its avatars now also follow the hips and upper chest rotations and Perfect-Sync
+  faces. The new pose "Step around" moves through the room.
 
 ### Changed
 - **Loopback demo**: a robot modelled in code takes the place of the stick figure. Its face shows every

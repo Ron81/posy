@@ -135,3 +135,10 @@ The reference implementation generated these vectors, so on its own it proves no
 - **`012-extras-undeclared` (2026-12-24).** Its bytes are those of `008`; its JSON is that of `008`
   without the extras. That Python codec, which had read §2.6 the same way before the vector existed,
   decodes it as the JSON says.
+- **Recording vectors (`recordings/r*`, 2026-12-24, draft).** The reference writer and a generator
+  made them, so a separate Python script that shares nothing with `reference/js` checked them
+  against `spec/Posy-Recording.md`: it built `r01-complete` from its description (542 bytes, all
+  identical) and read all 13 files with a reader of its own, with the same header, frames, playback
+  times, declarations and index as the JSON, and the same eight refusals. The headers and
+  declarations of the spec text and of `r01` pass `schemas/recording.schema.json`. **Open:** no live
+  recording of an application and no converted dance has been played from the format yet.
