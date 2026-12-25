@@ -1,0 +1,27 @@
+{
+  "name": "posy-two-computers",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "vite build",
+    "start": "vite build --logLevel warn && node src/server.ts",
+    "start:network": "vite build --logLevel warn && node src/server.ts --network",
+    "check": "tsc -p .",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "posy-protocol": "1.5.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@pixiv/three-vrm": "^3.1.6",
+    "@types/node": "^22.20.1",
+    "@types/three": "^0.170.0",
+    "@types/ws": "^8.18.1",
+    "three": "^0.170.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0"
+  }
+}

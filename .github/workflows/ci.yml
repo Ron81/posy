@@ -41,3 +41,22 @@ jobs:
       - name: Reference implementation vs. test vectors
         working-directory: reference/js
         run: npm test
+
+  two-computers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: examples/two-computers/package-lock.json
+
+      - name: Relay, client and receiver of the example
+        working-directory: examples/two-computers
+        run: |
+          npm ci
+          npm run check
+          npm run build
+          npm test

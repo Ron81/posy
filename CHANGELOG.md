@@ -19,6 +19,10 @@ No change to frames or messages.
 - **Codec: `checkFrame` and `grantDeclaration`**, the server's checks, and the table `DATA_TYPES`. Not in
   the 1.5.0 package on npm.
 - **`docs/PRIORITIES.md`**: how a proposal is weighed.
+- **`examples/two-computers`**: a relay on a WebSocket, a client and a page that shows the others in the
+  room as robots, with poses to choose from and a head that follows the mouse. Until now no example
+  ran between two computers. Its relay and receiver come from an application that uses Posy and pass
+  the relay and finger vectors; CI runs its tests.
 
 ### Changed
 - **Loopback demo**: a robot modelled in code takes the place of the stick figure. Its face shows every

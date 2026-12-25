@@ -19,7 +19,7 @@ This README is the quick pitch — the full, exact rules live in [`spec/Posy.md`
 
 The reference codec is on npm as [`posy-protocol`](https://www.npmjs.com/package/posy-protocol): TypeScript, zero runtime dependencies. All of it is Apache-2.0.
 
-Have a look at the [interactive site](https://ron81.github.io/posy/): build a frame byte by byte, rotate a bone and watch its data change, and work out the bandwidth for a room — then the [loopback demo](https://ron81.github.io/posy/demo/) runs a live avatar through a lossy channel, right in your browser.
+Have a look at the [interactive site](https://ron81.github.io/posy/): build a frame byte by byte, rotate a bone and watch its data change, and work out the bandwidth for a room — then the [loopback demo](https://ron81.github.io/posy/demo/) runs a live avatar through a lossy channel, right in your browser. And [`examples/two-computers`](examples/two-computers/) is a small server and a page: start it, open it on two computers, and each sees the other move.
 
 ## Is it for you?
 

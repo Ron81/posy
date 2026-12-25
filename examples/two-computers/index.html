@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Posy between two computers</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        /* The palette of the site (docs/assets/style.css). */
+        --bg: #fbfaf6; --ink: #1d1c1a; --muted: #55514a; --line: #d8d3c8; --accent: #a83a17;
+        --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+        --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #17181a; --ink: #e9e6df; --muted: #b5b1a7; --line: #36383c; --accent: #e8805c; }
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 14px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+      header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 10px 20px 8px; }
+      h1 { margin: 0; font: 600 20px var(--serif); }
+      p { margin: 0; color: var(--muted); }
+      .stage { position: relative; flex: 1 1 60vh; min-height: 280px; background: #1b1d27; }
+      canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      #empty { position: absolute; inset: 45% 0 auto; text-align: center; color: #b9bdcc; }
+      .you { position: absolute; right: 12px; bottom: 12px; padding: 6px 8px; font: 600 11px/1 var(--mono); color: #b9bdcc; }
+      .controls { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; padding: 12px 20px; }
+      label { display: inline-flex; align-items: center; gap: 6px; }
+      select, button { font: inherit; background: var(--bg); color: var(--ink); border: 1px solid var(--line); padding: 4px 10px; }
+      button { cursor: pointer; }
+      button:hover { border-color: var(--ink); }
+      button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+      input { accent-color: var(--accent); }
+      .tiers { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .figures { padding: 0 20px 16px; font: 13px/1.7 var(--mono); color: var(--muted); }
+      .figures b, code { color: var(--ink); font: inherit; font-weight: 600; }
+      ul { margin: 0; padding: 0; list-style: none; }
+      #trouble { color: var(--accent); }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Posy between two computers</h1>
+      <p>Room <code id="room"></code>. <span id="invite"></span></p>
+      <button id="second" hidden>Open a second window</button>
+    </header>
+    <div class="stage">
+      <canvas id="stage"></canvas>
+      <div id="empty" role="status"></div>
+      <div class="you">You</div>
+    </div>
+    <div class="controls">
+      <label>Pose <select id="pose"></select></label>
+      <label><input id="follow" type="checkbox" checked /> Head and eyes follow the mouse</label>
+      <label><input id="tongue" type="checkbox" /> Tongue out</label>
+      <div class="tiers" role="group" aria-label="Frames per second you want from the others">
+        <span>From the others</span>
+        <button data-tier="FULL" aria-pressed="true">30 a second</button>
+        <button data-tier="NORMAL" aria-pressed="false">15</button>
+        <button data-tier="MINIMAL" aria-pressed="false">5</button>
+        <button data-tier="OFF" aria-pressed="false">None</button>
+      </div>
+    </div>
+    <div class="figures">
+      <div>You send <b id="sending"></b></div>
+      <ul id="peers" aria-label="The others in the room"></ul>
+      <div id="trouble"></div>
+    </div>
+    <script type="module" src="/src/page.ts"></script>
+  </body>
+</html>

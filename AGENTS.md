@@ -14,6 +14,7 @@ Section numbers are headings in `spec/Posy.md` (`## 5.` … `### 5.3`). Read §0
 | Job | Read | Check with |
 |---|---|---|
 | Send and receive in JavaScript or TypeScript | [`reference/js/README.md`](reference/js/README.md), then the rows below for your role | |
+| Server and clients to start from | [`examples/two-computers/README.md`](examples/two-computers/README.md): relay, client and receiver in TypeScript | `npm test` in that folder |
 | Codec in another language | §1.1 (frame limit), §2.6, §4, §5, §9, Appendix B | `testvectors/frames/`, `testvectors/quaternions.csv` |
 | Sender | §1.1, §2, §3, §4, §5, §7, §8.5 | `testvectors/poses/`, `schemas/signaling.schema.json` |
 | Receiver that shows an avatar | §1.1, §1.3, §2, §3, §4, §5, §8, §9 | `testvectors/frames/`, `testvectors/poses/` |
