@@ -1,0 +1,109 @@
+{
+  "name": "r01-complete",
+  "description": "Every part of the format: a new declaration with extras after the third frame, timestamps that wrap after the second, frames without a root block, an index with its trailer.",
+  "size": 542,
+  "expect": "accept",
+  "header": {
+    "protocol": "posy/1",
+    "avatar_type": "vrm1",
+    "sends": [
+      "bones",
+      "root"
+    ],
+    "playspace": {
+      "w": 1920,
+      "h": 1080
+    },
+    "playspace_m": {
+      "w": 6.5
+    },
+    "duration_ms": 2600,
+    "loop": true,
+    "title": "Prüfung 試験"
+  },
+  "declarations": {
+    "277": {
+      "avatar_type": "pmx",
+      "sends": [
+        "bones",
+        "extra"
+      ],
+      "extra": {
+        "bones": [
+          "尾１"
+        ],
+        "values": [
+          "照れ"
+        ]
+      }
+    }
+  },
+  "frames": [
+    {
+      "time_ms": 0,
+      "offset": 192,
+      "declaration": 0
+    },
+    {
+      "time_ms": 500,
+      "offset": 223,
+      "declaration": 0
+    },
+    {
+      "time_ms": 1000,
+      "offset": 254,
+      "declaration": 0
+    },
+    {
+      "time_ms": 1500,
+      "offset": 376,
+      "declaration": 277
+    },
+    {
+      "time_ms": 2000,
+      "offset": 404,
+      "declaration": 277
+    },
+    {
+      "time_ms": 2500,
+      "offset": 432,
+      "declaration": 277
+    }
+  ],
+  "complete": true,
+  "index": [
+    {
+      "time_ms": 0,
+      "frame": 192,
+      "declaration": 0,
+      "root": {
+        "x": 16384,
+        "y": 32768,
+        "z": 0,
+        "h": 32768
+      }
+    },
+    {
+      "time_ms": 1000,
+      "frame": 254,
+      "declaration": 0,
+      "root": {
+        "x": 24576,
+        "y": 32768,
+        "z": 0,
+        "h": 28672
+      }
+    },
+    {
+      "time_ms": 2000,
+      "frame": 404,
+      "declaration": 277,
+      "root": {
+        "x": 24576,
+        "y": 32768,
+        "z": 0,
+        "h": 28672
+      }
+    }
+  ]
+}

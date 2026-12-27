@@ -1,0 +1,7 @@
+{
+  "name": "r11-major-2",
+  "description": "The major version is 2.",
+  "size": 98,
+  "expect": "reject",
+  "reason": "The major version is 2."
+}

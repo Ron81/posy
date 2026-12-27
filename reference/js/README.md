@@ -31,6 +31,20 @@ const allowed = grantDeclaration(caps.sends);  // null: answer with UNAUTHORIZED
 if (checkFrame(bytes, allowed) === 'forward') { /* send the bytes on, unchanged */ }
 ```
 
+Recordings (`spec/Posy-Recording.md`, a draft, not in the npm release 1.5.0):
+
+```ts
+import { RecordingWriter, readRecording } from 'posy-protocol';
+
+const pieces: Uint8Array[] = [];
+const writer = new RecordingWriter({ avatar_type: 'vrm1', sends: ['bones'] }, (piece) => pieces.push(piece));
+writer.frame(bytes); // an encoded frame, stored unchanged; declare() before one that follows a new declaration
+writer.finish();
+
+const { header, frames } = readRecording(file); // a whole file; RecordingReader takes it in pieces
+for (const { timeMs, bytes, declaration } of frames) { /* decode(bytes) at timeMs */ }
+```
+
 Build and test:
 
 ```sh

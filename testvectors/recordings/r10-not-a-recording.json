@@ -1,0 +1,7 @@
+{
+  "name": "r10-not-a-recording",
+  "description": "The file does not begin with PSYR.",
+  "size": 98,
+  "expect": "reject",
+  "reason": "The file does not begin with PSYR."
+}

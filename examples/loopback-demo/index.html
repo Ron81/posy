@@ -146,6 +146,9 @@
       .panel .hint { position: absolute; bottom: 8px; right: 12px; font-size: 11.5px; color: var(--muted); pointer-events: none; }
       button.chip { cursor: pointer; background: none; font-family: inherit; }
       button.chip:hover { border-color: var(--warn); color: var(--warn); }
+      .strip h2.second { margin-top: 14px; }
+      .strip .note { margin: 0; color: var(--muted); font-size: 12px; }
+      .row #rec-pos { flex: 1 1 120px; width: auto; }
       .row .now { color: var(--accent); font-size: 12px; }
       .chip {
         font: 11.5px/1 var(--mono); padding: 4px 8px;
@@ -176,7 +179,7 @@
         <canvas id="sender"></canvas>
       </div>
       <div class="panel">
-        <span class="tag">the room · what you declared, after the channel</span>
+        <span class="tag" id="receiver-tag">the room · what you declared, after the channel</span>
         <canvas id="receiver"></canvas>
         <span class="hint">drag to turn both views · double-click to reset</span>
       </div>
@@ -229,6 +232,21 @@
             <input id="rate" type="range" min="5" max="60" step="5" value="30" />
           </div>
         </div>
+        <h2 class="second">Recording</h2>
+        <div class="row file">
+          <button type="button" class="preset" id="rec">Record</button>
+          <button type="button" class="preset" id="rec-save" hidden>Save as .posy</button>
+          <label class="fake" for="rec-open" title="The file is read by this page and sent nowhere">Open a .posy…</label>
+          <input id="rec-open" type="file" accept=".posy,application/vnd.posy" />
+        </div>
+        <div class="row" id="rec-player" hidden>
+          <button type="button" class="preset" id="rec-play">Pause</button>
+          <input id="rec-pos" type="range" min="0" max="1" step="1" value="0" aria-label="Position in the recording" />
+          <span class="now" id="rec-time"></span>
+          <label class="chk"><input id="rec-loop" type="checkbox" /> repeat</label>
+          <button type="button" class="preset" id="rec-close">Back to the room</button>
+        </div>
+        <p class="note" id="rec-note">Keeps the frames you send as a file and plays it on the right.</p>
       </section>
 
       <section>
@@ -307,6 +325,12 @@
         a time; the step that is on is named next to the selector. The view selector moves
         both cameras close to the hands, the feet or the face; on "auto" these poses do that
         themselves. On a model, the toes are easiest to see barefoot.
+      </p>
+      <p>
+        <b>Recording.</b> "Record" keeps the frames as they are sent, before the lossy channel,
+        together with the declaration they follow. The result is a <code>.posy</code> file
+        (<code>spec/Posy-Recording.md</code>, a draft). A recording is made for the avatar it was
+        made with; on another one the body fits, and extras apply where the names are the same.
       </p>
       <p>
         <b>What moves.</b> In every pose the hands and the face do what fits it: hands hang

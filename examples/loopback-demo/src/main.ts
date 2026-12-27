@@ -8,12 +8,13 @@
 // directly; the right one is fed only what the sender declared (tracker ∩ avatar,
 // spec §2.1) and what then survived the channel.
 import * as THREE from 'three';
-import { encode, type Frame } from 'posy';
-import { poseAt, extrasAt } from './animator.ts';
+import { encode, type Frame, type RecordingDeclaration } from 'posy';
+import { PLAYSPACE, poseAt, extrasAt } from './animator.ts';
 import { POSES, GROUPS, bodyPoseAt } from './poses.ts';
 import { TRACKERS, FEATURES, computeSends, crop, region, declAt, NO_EXTRAS, withFingerJoints, type DataType, type ExtraDecl, type Tracker } from './declare.ts';
 import { LossyChannel } from './channel.ts';
 import { Receiver } from './receiver.ts';
+import { Player, Recorder } from './recording.ts';
 import { VrmAvatar, type Avatar } from './avatar.ts';
 import { Robot } from './robot.ts';
 import { Stats } from './stats.ts';
@@ -50,8 +51,9 @@ interface View {
   renderer: THREE.WebGLRenderer;
   avatar: Avatar;
   setAvatar(next: Avatar): void;
-  /** Current camera distance and look-at height; eased toward the framing target. */
+  /** Current camera distance and look-at point; eased toward the framing target. */
   dist: number;
+  lookX: number;
   lookY: number;
 }
 
@@ -79,9 +81,10 @@ function frameCamera(view: View, r: keyof typeof FRAMING, ease: number): void {
   const close = r === 'head' ? headView : undefined;
   view.dist += ((close?.dist ?? dist * height) - view.dist) * ease;
   view.lookY += ((close?.y ?? at * height) - view.lookY) * ease;
+  view.lookX += (view.avatar.object.position.x - view.lookX) * ease; // follow an avatar that travels
   const flat = view.dist * Math.cos(orbit.pitch);
-  view.camera.position.set(flat * Math.sin(orbit.yaw), view.lookY + view.dist * Math.sin(orbit.pitch), flat * Math.cos(orbit.yaw));
-  view.camera.lookAt(0, view.lookY, 0);
+  view.camera.position.set(view.lookX + flat * Math.sin(orbit.yaw), view.lookY + view.dist * Math.sin(orbit.pitch), flat * Math.cos(orbit.yaw));
+  view.camera.lookAt(view.lookX, view.lookY, 0);
 }
 
 function makeView(canvas: HTMLCanvasElement, initial: Avatar): View {
@@ -108,6 +111,7 @@ function makeView(canvas: HTMLCanvasElement, initial: Avatar): View {
     renderer,
     avatar: initial,
     dist: FRAMING.full[0] * initial.height,
+    lookX: 0,
     lookY: FRAMING.full[1] * initial.height,
     setAvatar(next) {
       scene.remove(this.avatar.object);
@@ -487,6 +491,136 @@ extraClear.addEventListener('click', () => {
 });
 resetExtras();
 
+// --- recording (spec/Posy-Recording.md) --------------------------------------
+
+// What is recorded is what the sender puts on the wire, before the channel. While a recording
+// is open the right side shows it in place of the room.
+const recButton = document.getElementById('rec') as HTMLButtonElement;
+const recSave = document.getElementById('rec-save') as HTMLButtonElement;
+const recOpen = document.getElementById('rec-open') as HTMLInputElement;
+const recPlayer = document.getElementById('rec-player')!;
+const recPlay = document.getElementById('rec-play') as HTMLButtonElement;
+const recPos = document.getElementById('rec-pos') as HTMLInputElement;
+const recTime = document.getElementById('rec-time')!;
+const recLoop = document.getElementById('rec-loop') as HTMLInputElement;
+const recClose = document.getElementById('rec-close') as HTMLButtonElement;
+const recNote = document.getElementById('rec-note')!;
+const receiverTag = document.getElementById('receiver-tag')!;
+const REC_NOTE = recNote.textContent;
+const LIVE_TAG = receiverTag.textContent;
+
+let recorder: Recorder | null = null;
+let recorded: Uint8Array | null = null;
+let player: Player | null = null;
+
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
+
+/** The declaration a frame of the sender follows right now, as a recording states it. */
+function declarationFor(decl: ExtraDecl): RecordingDeclaration {
+  const extra = decl.bones.length + decl.values.length > 0;
+  return {
+    avatar_type: senderView.avatar.type,
+    sends: extra ? [...sends, 'extra'] : [...sends],
+    ...(extra ? { extra: { bones: decl.bones, values: decl.values } } : {}),
+    ...PLAYSPACE,
+  };
+}
+
+function closePlayer(): void {
+  player = null;
+  recPlayer.hidden = true;
+  recNote.textContent = REC_NOTE;
+  receiverTag.textContent = LIVE_TAG;
+  placeAvatar(receiverView.avatar, undefined, undefined, 1);
+}
+
+function openRecording(file: Uint8Array, name: string): void {
+  player = new Player(file);
+  const { header, frameCount, durationMs, complete, skipped } = player;
+  recPlayer.hidden = false;
+  recPos.max = String(durationMs);
+  recLoop.checked = player.loop;
+  receiverTag.textContent = 'the recording';
+  const mine = receiverView.avatar.type;
+  recNote.textContent = [
+    `${name}: ${frameCount} frames, ${clock(durationMs)}, ${(file.length / 1000).toFixed(1)} kB.`,
+    header.avatar_type === mine ? '' : `Made for an avatar of type ${header.avatar_type}; this one is ${mine}.`,
+    complete ? '' : 'The file breaks off; what is there plays.',
+    skipped > 0 ? `${skipped} frames were not valid and are left out.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+recButton.addEventListener('click', () => {
+  if (!recorder) {
+    closePlayer();
+    recorder = new Recorder(declarationFor(declAt(decls, Math.floor(performance.now()))));
+    recSave.hidden = true;
+  } else {
+    recorded = recorder.finish();
+    const empty = recorder.frameCount === 0;
+    recorder = null;
+    recSave.hidden = empty;
+    if (!empty) openRecording(recorded, 'Your recording');
+  }
+  recOpen.disabled = recorder !== null;
+  recButton.classList.toggle('active', recorder !== null);
+  recButton.textContent = recorder ? 'Stop' : 'Record';
+});
+recSave.addEventListener('click', () => {
+  if (!recorded) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([recorded as BlobPart], { type: 'application/vnd.posy' }));
+  link.download = 'recording.posy';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+});
+recOpen.addEventListener('change', async () => {
+  const file = recOpen.files?.[0];
+  if (!file) return;
+  try {
+    openRecording(new Uint8Array(await file.arrayBuffer()), file.name);
+  } catch (err) {
+    closePlayer();
+    recNote.textContent = `Could not open ${file.name} (${(err as Error).message}).`;
+  }
+  recOpen.value = ''; // let the same file be picked again later
+});
+recPlay.addEventListener('click', () => {
+  if (!player) return;
+  if (!player.playing && player.timeMs >= player.durationMs) player.timeMs = 0;
+  player.playing = !player.playing;
+});
+recPos.addEventListener('input', () => {
+  if (player) player.timeMs = Number(recPos.value);
+});
+recLoop.addEventListener('change', () => {
+  if (player) player.loop = recLoop.checked;
+});
+recClose.addEventListener('click', closePlayer);
+
+/**
+ * Moves an avatar to where the root block puts it. `x` needs the scale of the playspace (§2.1) and
+ * stays in the middle without one; `z` is in millimetres and grows away from the viewer, who looks
+ * along -Z here (§5.4).
+ */
+function placeAvatar(avatar: Avatar, root: Frame['root'], metres: number | undefined, smoothing: number): void {
+  const p = avatar.object.position;
+  p.x += ((root && metres ? (root.x / 65535 - 0.5) * metres : 0) - p.x) * smoothing;
+  p.z += ((root ? -root.z / 1000 : 0) - p.z) * smoothing;
+}
+
+/** Shows the recording on the right avatar; returns the camera framing for it. */
+function showRecording(p: Player, delta: number): 'full' | 'upper' {
+  p.advance(delta * 1000);
+  const { frame, extra, declaration } = p.shown();
+  receiverView.avatar.applyPose(frame, 1, extra);
+  placeAvatar(receiverView.avatar, frame.root, declaration.playspace_m?.w, 1);
+  recPos.value = String(p.timeMs);
+  recTime.textContent = `${clock(p.timeMs)} / ${clock(p.durationMs)}`;
+  recPlay.textContent = p.playing ? 'Pause' : 'Play';
+  return declaration.sends.includes('legs') ? 'full' : 'upper';
+}
+
 // --- loops -----------------------------------------------------------------
 
 // Send loop: fixed cadence independent of render rate.
@@ -513,7 +647,12 @@ function maybeSend(nowMs: number): void {
   const bytes = encode({ ...crop(performance, sending(), sends, body.fingers, senderView.avatar.thumbRest), extra: performance.extra });
   stats.frame(bytes.length);
   senderView.avatar.applyPose(performance, 0.5, decl); // left: everything the performer does
+  placeAvatar(senderView.avatar, performance.root, PLAYSPACE.playspace_m.w, 0.5);
   channel.send(bytes);
+  if (recorder) {
+    recorder.add(bytes, performance.timestampMs, declarationFor(decl));
+    recNote.textContent = `Recording what is sent: ${clock(recorder.lengthMs)}`;
+  }
 }
 
 // Render loop.
@@ -526,13 +665,18 @@ function tick(nowMs: number): void {
   if (orbit.turning && !orbit.dragging) orbit.yaw += delta * 0.5; // one turn in about 13 s
 
   const target: Frame | null = receiver.target(nowMs);
-  if (target) receiverView.avatar.applyPose(target, 0.2, receiver.currentDecl); // smooth over jitter
+  let framing: keyof typeof FRAMING = region(tracker, sends);
+  if (player) framing = showRecording(player, delta);
+  else if (target) {
+    receiverView.avatar.applyPose(target, 0.2, receiver.currentDecl); // smooth over jitter
+    placeAvatar(receiverView.avatar, target.root, PLAYSPACE.playspace_m.w, 0.2);
+  }
 
   // Left always shows the whole performer; right frames the declared region. A close-up
   // applies to both, so the two sides can be compared.
   const look = lookSelect.value === 'auto' ? poseLook : (lookSelect.value as keyof typeof FRAMING);
   frameCamera(senderView, look ?? 'full', 0.08);
-  frameCamera(receiverView, look ?? region(tracker, sends), 0.08);
+  frameCamera(receiverView, (player ? undefined : look) ?? framing, 0.08);
 
   senderView.avatar.update(delta);
   receiverView.avatar.update(delta);

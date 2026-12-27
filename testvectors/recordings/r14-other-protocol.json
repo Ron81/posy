@@ -1,0 +1,7 @@
+{
+  "name": "r14-other-protocol",
+  "description": "The header names posy/2.",
+  "size": 98,
+  "expect": "reject",
+  "reason": "The header names posy/2."
+}

@@ -1,0 +1,32 @@
+{
+  "name": "r03-later-additions",
+  "description": "Reserved preamble bytes that are not 0, a header field, a data type and a record type of a later release, and bytes after the type 0 record that are no index. A reader ignores them all.",
+  "size": 167,
+  "expect": "accept",
+  "header": {
+    "protocol": "posy/1",
+    "avatar_type": "vrm0",
+    "sends": [
+      "bones",
+      "later_type"
+    ],
+    "later_field": {
+      "a": 1
+    }
+  },
+  "declarations": {},
+  "frames": [
+    {
+      "time_ms": 0,
+      "offset": 107,
+      "declaration": 0
+    },
+    {
+      "time_ms": 40,
+      "offset": 138,
+      "declaration": 0
+    }
+  ],
+  "complete": true,
+  "index": null
+}

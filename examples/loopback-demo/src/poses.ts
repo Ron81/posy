@@ -37,6 +37,8 @@ interface Shape {
   joints?: Map<number, Quat>;
   /** Omit for a still face that only blinks. */
   face?: Face;
+  /** Where the performer stands, in metres from the middle: right and away, as the viewer sees it (§5.4). */
+  place?: [number, number];
   /** Shown next to the pose selector: what is on right now. */
   note?: string;
 }
@@ -243,6 +245,30 @@ const BODY: Pose[] = [
           { leftLowerArm: [['y', -18]], rightLowerArm: [['y', 18]] },
           alive(t),
         ),
+      };
+    },
+  },
+  {
+    id: 'step-around',
+    label: 'Step around',
+    group: 'Legs',
+    hold: 12,
+    at: (t, since) => {
+      // To each side and back to the middle, 1.5 s per way; steps only while it travels.
+      const ways: Array<[number, number, string]> = [[0, -1, 'toward you'], [0, 1, 'away from you'], [1, 0, 'to your right'], [-1, 0, 'to your left']];
+      const u = (since % 12) / 3;
+      const [x, z, note] = ways[Math.floor(u)];
+      const far = 0.7 * smooth((u % 1) * 2) * smooth((1 - (u % 1)) * 2);
+      const s = wave(t, 0.9) * bump((u * 2) % 1);
+      const lift = (v: number) => Math.max(0, v);
+      return {
+        bones: merge(
+          { leftUpperLeg: [['x', -24 * lift(s)]], leftLowerLeg: [['x', 44 * lift(s)]] },
+          { rightUpperLeg: [['x', -24 * lift(-s)]], rightLowerLeg: [['x', 44 * lift(-s)]] },
+          alive(t),
+        ),
+        place: [x * far, z * far],
+        note,
       };
     },
   },
@@ -597,6 +623,8 @@ export interface BodyPose {
   bones: Map<number, Quat>;
   /** Root-block hips height (§5.4). */
   h: number;
+  /** Metres from the middle: right and away, as the viewer sees it. */
+  place: [number, number];
   /** The hands as finger block bytes. */
   fingers: Fingers;
   /** Finger bones by bit, when the pose gives the hands joint by joint. */
@@ -625,8 +653,13 @@ function cycle(list: Pose[], tSec: number): Pose {
   }
   return list[0];
 }
-let from: { quats: Map<BoneName, THREE.Quaternion>; hips: number } | null = null;
-let last: { quats: Map<BoneName, THREE.Quaternion>; hips: number } | null = null;
+interface Held {
+  quats: Map<BoneName, THREE.Quaternion>;
+  hips: number;
+  place: [number, number];
+}
+let from: Held | null = null;
+let last: Held | null = null;
 
 /**
  * `selected` is a pose id to hold that pose, `group:<name>` to cycle through that group,
@@ -653,17 +686,19 @@ export function bodyPoseAt(tSec: number, selected: string): BodyPose {
   const shape = pose.at(tSec, tSec - changedAt);
   const quats = new Map<BoneName, THREE.Quaternion>(DRIVEN.map((name) => [name, toQuat(shape.bones[name])]));
   let hips = shape.hips ?? estimateHips(quats);
+  let place = shape.place ?? [0, 0];
 
   const x = Math.min(1, (tSec - changedAt) / BLEND_SEC);
   if (from && x < 1) {
     const k = x * x * (3 - 2 * x);
     for (const [name, q] of quats) q.copy(from.quats.get(name)!.clone().slerp(q, k));
-    hips = from.hips + (hips - from.hips) * k;
+    hips = mix(from.hips, hips, k);
+    place = [mix(from.place[0], place[0], k), mix(from.place[1], place[1], k)];
   }
-  last = { quats, hips };
+  last = { quats, hips, place };
 
   const bones = new Map<number, Quat>();
   for (const [name, q] of quats) bones.set(BIT[name], { x: q.x, y: q.y, z: q.z, w: q.w });
   const h = Math.round((hips / skeleton.standing_hip_height) * 32768);
-  return { bones, h: Math.min(65535, Math.max(0, h)), fingers: shape.fingers ?? RELAXED_HANDS, joints: shape.joints, face: shape.face, note: shape.note, id: pose.id, look: pose.look };
+  return { bones, h: Math.min(65535, Math.max(0, h)), place, fingers: shape.fingers ?? RELAXED_HANDS, joints: shape.joints, face: shape.face, note: shape.note, id: pose.id, look: pose.look };
 }

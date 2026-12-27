@@ -148,6 +148,10 @@ Server → Client:
   rejects the join with an `UNSUPPORTED_TRANSPORT` error (§2.5).
 - `multiplexed` (optional; absent ⇒ `false`): whether forwarded pose messages on this connection carry
   the `uid` prefix of §1.3.
+- `playspace_m` (optional, added after 1.5.0): the width of the playspace in metres, `{ "w": 6.0 }`. One unit
+  of `playspace` is then `playspace_m.w / playspace.w` metres on both axes. A receiver that draws the room to
+  scale moves an avatar by the distance its sender moved. When absent, the playspace has no scale and each
+  application chooses its own.
 - `caps.sends` is the sender's **declaration**: the complete list of data types it will transmit. It MUST
   be the intersection of what the sender's capture pipeline delivers and what its current avatar can
   show (no toe bones: no `"toes"`). An empty list declares a watcher: the client transmits no pose frames
@@ -802,7 +806,8 @@ well below tracker noise.
 
 `x`, `y` and `z` place the avatar in the room. Coordinates are normalised against the
 `playspace` announced in `session`, so the server can resize the playspace without a
-format change. Receivers MUST clamp to range.
+format change. Receivers MUST clamp to range. If the session states `playspace_m` (§2.1), `x`
+and `y` also give the position in metres.
 
 `z` counts from the place where the avatar stands when it has no depth: a positive value is
 further from the viewer, a negative one nearer. The viewer is the one who sees the playspace with

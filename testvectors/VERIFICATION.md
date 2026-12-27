@@ -144,3 +144,10 @@ The reference implementation generated these vectors, so on its own it proves no
   which §5.1 accepts.
 - **Grants (2026-12-27).** The server checks of 2026-12-24, written from the spec before this rule, pass
   `policy-without-base`, `extra-without-lists` and `extra-empty` in `relay/grants.json` too.
+- **Recording vectors (`recordings/r*`, 2026-12-24, draft).** The reference writer and a generator
+  made them, so a separate Python script that shares nothing with `reference/js` checked them
+  against `spec/Posy-Recording.md`: it built `r01-complete` from its description (542 bytes, all
+  identical) and read all 13 files with a reader of its own, with the same header, frames, playback
+  times, declarations and index as the JSON, and the same eight refusals. The headers and
+  declarations of the spec text and of `r01` pass `schemas/recording.schema.json`. **Open:** no live
+  recording of an application and no converted dance has been played from the format yet.

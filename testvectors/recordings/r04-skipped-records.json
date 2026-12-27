@@ -1,0 +1,40 @@
+{
+  "name": "r04-skipped-records",
+  "description": "Between three good frames: a frame one byte short, an empty one, one of version 4, one that lies before its predecessor, and one behind a declaration that is not valid. A reader skips these five and plays the three.",
+  "size": 303,
+  "expect": "accept",
+  "header": {
+    "protocol": "posy/1",
+    "avatar_type": "vrm1",
+    "sends": [
+      "bones"
+    ]
+  },
+  "declarations": {
+    "234": {
+      "avatar_type": "vrm0",
+      "sends": [
+        "bones"
+      ]
+    }
+  },
+  "frames": [
+    {
+      "time_ms": 0,
+      "offset": 72,
+      "declaration": 0
+    },
+    {
+      "time_ms": 100,
+      "offset": 166,
+      "declaration": 0
+    },
+    {
+      "time_ms": 200,
+      "offset": 277,
+      "declaration": 234
+    }
+  ],
+  "complete": true,
+  "index": null
+}

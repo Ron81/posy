@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/Ron81/posy/main/schemas/recording.schema.json",
+  "title": "Posy recording: header and declaration record (spec/Posy-Recording.md, sections 2 and 3)",
+  "description": "The JSON parts of a .posy file. The root of this schema is the header; '#/$defs/declaration' is the payload of a type 2 record. The schema is closed: it describes what a writer of this revision writes. A reader MUST NOT use it to refuse a file; what it does not know it ignores.",
+  "type": "object",
+  "required": ["protocol", "avatar_type", "sends"],
+  "additionalProperties": false,
+  "properties": {
+    "protocol": { "const": "posy/1" },
+    "avatar_type": { "$ref": "#/$defs/avatarType" },
+    "sends": { "$ref": "signaling.schema.json#/$defs/dataTypes" },
+    "extra": { "$ref": "#/$defs/extra" },
+    "playspace": { "$ref": "signaling.schema.json#/$defs/playspace" },
+    "playspace_m": { "$ref": "signaling.schema.json#/$defs/playspaceM" },
+    "duration_ms": { "type": "integer", "minimum": 0, "description": "Playback time at which the recording ends, not before its last frame." },
+    "loop": { "type": "boolean", "description": "Made to be repeated without a visible seam." },
+    "title": { "type": "string" },
+    "author": { "type": "string" },
+    "licence": { "type": "string" }
+  },
+  "allOf": [{ "$ref": "#/$defs/dependencies" }],
+  "examples": [
+    {
+      "protocol": "posy/1",
+      "avatar_type": "vrm1",
+      "sends": ["bones", "legs", "root", "fingers", "expressions"],
+      "playspace": { "w": 1920, "h": 1080 },
+      "playspace_m": { "w": 6.0 },
+      "duration_ms": 240000,
+      "loop": false,
+      "title": "Evening dance",
+      "author": "Mika",
+      "licence": "CC-BY-4.0"
+    }
+  ],
+  "$defs": {
+    "avatarType": {
+      "description": "The type of the avatar the frames were made for: 'vrm1', 'vrm0', 'pmx', or another name. It decides where the hips height is measured (§5.4).",
+      "type": "string",
+      "minLength": 1
+    },
+    "extra": {
+      "description": "The lists of a declaration of extras (§2.6), without 'since': the position of the declaration in the file says from where it applies.",
+      "type": "object",
+      "required": ["bones", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "bones": { "$ref": "signaling.schema.json#/$defs/extraNames" },
+        "values": { "$ref": "signaling.schema.json#/$defs/extraNames" }
+      }
+    },
+    "dependencies": {
+      "allOf": [
+        {
+          "if": { "type": "object", "properties": { "sends": { "type": "array", "contains": { "const": "root" } } } },
+          "then": { "type": "object", "required": ["playspace"] }
+        },
+        {
+          "if": { "type": "object", "properties": { "sends": { "type": "array", "contains": { "const": "extra" } } } },
+          "then": { "type": "object", "required": ["extra"] }
+        }
+      ]
+    },
+    "declaration": {
+      "description": "Payload of a type 2 record: the new declaration. It replaces all five fields; one that is left out is absent from there on.",
+      "type": "object",
+      "required": ["avatar_type", "sends"],
+      "additionalProperties": false,
+      "properties": {
+        "avatar_type": { "$ref": "#/$defs/avatarType" },
+        "sends": { "$ref": "signaling.schema.json#/$defs/dataTypes" },
+        "extra": { "$ref": "#/$defs/extra" },
+        "playspace": { "$ref": "signaling.schema.json#/$defs/playspace" },
+        "playspace_m": { "$ref": "signaling.schema.json#/$defs/playspaceM" }
+      },
+      "allOf": [{ "$ref": "#/$defs/dependencies" }],
+      "examples": [
+        { "avatar_type": "vrm1", "sends": ["bones", "expressions", "extra"], "extra": { "bones": ["ear.L", "ear.R"], "values": ["blush"] } }
+      ]
+    }
+  }
+}
