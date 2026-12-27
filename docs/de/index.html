@@ -233,7 +233,7 @@
   <div class="sec-body">
     <ol class="steps">
       <li><b>Die Spec lesen und implementieren.</b> §3 (Avatar-Raum), §4 (Knochen) und §5 (Pakete) von <a href="https://github.com/Ron81/posy/blob/main/spec/Posy.md" target="_blank" rel="noopener"><code>spec/Posy.md</code></a> sind das, wo jede Implementierung übereinstimmen muss. §2 beschreibt den Session Layer. Hier kannst du eigentlich schon aufhören, der Rest ist nice to have.</li>
-      <li><b>Referenz-Codec nutzen.</b> Das <a href="https://www.npmjs.com/package/posy-protocol" target="_blank" rel="noopener"><code>posy-protocol</code></a> auf npm (<code>reference/js</code>) ist in TypeScript geschrieben, hat keine Laufzeit-Abhängigkeiten und ist per se nur eine Implementierungshilfe.</li>
+      <li><b>Referenz-Codec nutzen.</b> Das <a href="https://www.npmjs.com/package/posy-protocol" target="_blank" rel="noopener"><code>posy-protocol</code></a> auf npm (<code>reference/js</code>) ist in TypeScript geschrieben, hat keine Laufzeit-Abhängigkeiten und ist per se nur eine Implementierungshilfe. Für Python gibt es eine einzelne Datei zum Kopieren, <a href="https://github.com/Ron81/posy/tree/main/reference/python" target="_blank" rel="noopener"><code>posy.py</code></a>.</li>
       <li><b>Teste deine Implementierung mit den</b> <code>testvectors/frames</code>. Sie prüfen Bytes: jede <code>.bin</code> wird mit ihrer <code>.json</code> verglichen. <code>testvectors/poses</code> checkt hauptsächlich, ob irgendwas aus Versehen invertiert wurde.</li>
       <li>Schau dir die <a href="../demo/">Loopback-Demo</a> an. Sie simuliert einen verlustbehafteten Kanal, ergo scheiß Internet.</li>
     </ol>

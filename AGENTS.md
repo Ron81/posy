@@ -14,6 +14,7 @@ Section numbers are headings in `spec/Posy.md` (`## 5.` … `### 5.3`). Read §0
 | Job | Read | Check with |
 |---|---|---|
 | Send and receive in JavaScript or TypeScript | [`reference/js/README.md`](reference/js/README.md), then the rows below for your role | |
+| Send and receive in Python | [`reference/python/README.md`](reference/python/README.md), then the rows below for your role | `python -m unittest` in that folder |
 | Server and clients to start from | [`examples/two-computers/README.md`](examples/two-computers/README.md): relay, client and receiver in TypeScript | `npm test` in that folder |
 | Codec in another language | §1.1 (frame limit), §2.6, §4, §5, §9, Appendix B | `testvectors/frames/`, `testvectors/quaternions.csv` |
 | Sender | §1.1, §2, §3, §4, §5, §7, §8.5 | `testvectors/poses/`, `schemas/signaling.schema.json` |
@@ -57,8 +58,9 @@ Take tables from `spec/tables.json` instead of typing them.
 ```sh
 node scripts/generate-spec-tables.mjs --check   # generated tables are current
 cd reference/js && npm ci && npm test           # build, unit tests, all vectors
+cd ../python && python -m unittest              # the Python codec, all vectors
 ```
 
-Node 18 or later. `spec/tables.json`, `spec/blendshape-order.json`, `spec/bone-index-table.md` and
+Node 18 and Python 3.10 or later. A change to the codec is made in both. `spec/tables.json`, `spec/blendshape-order.json`, `spec/bone-index-table.md` and
 `reference/js/src/tables.generated.ts` are generated: change `scripts/generate-spec-tables.mjs` and run it.
 The packet format and the messages are frozen since 1.5.0; a 1.x release only adds (§9).

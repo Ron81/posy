@@ -23,6 +23,10 @@ No change to frames or messages.
   room as robots, with poses to choose from and a head that follows the mouse. Until now no example
   ran between two computers. Its relay and receiver come from an application that uses Posy and pass
   the relay and finger vectors; CI runs its tests.
+- **`reference/python`**: the codec and the server's checks in Python, one file, standard library only.
+  Motion analysis and robotics work in Python, and had to write the codec themselves. It passes all test
+  vectors, and CI runs them on Python 3.10 and the current release. A file to copy and not a package on
+  PyPI: nothing to publish and keep in step with the releases.
 
 ### Changed
 - **Loopback demo**: a robot modelled in code takes the place of the stick figure. Its face shows every

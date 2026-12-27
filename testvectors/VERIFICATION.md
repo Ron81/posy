@@ -135,3 +135,11 @@ The reference implementation generated these vectors, so on its own it proves no
 - **`012-extras-undeclared` (2026-12-24).** Its bytes are those of `008`; its JSON is that of `008`
   without the extras. That Python codec, which had read §2.6 the same way before the vector existed,
   decodes it as the JSON says.
+
+- **Two codecs against each other (2026-12-27).** `reference/python` and `reference/js` were compared on
+  random input: 200,000 quaternions, 20,000 frames, 20,000 damaged frames with and without a declaration,
+  each also through the server's check, and 20,000 declarations. Packed values and bytes are identical,
+  unpacked rotations agree within 1e-12. **One disagreement:** a frame with `HAS_EXTRA` that ends where
+  the extras block would begin, at a receiver without a declaration. §5.1 accepts it, and so does the
+  Python codec; the TypeScript codec refuses it. No sender that follows §2.6 produces such a frame,
+  because a declaration of extras is never empty.

@@ -232,7 +232,7 @@
   <div class="sec-body">
     <ol class="steps">
       <li><b>Read the spec and build it.</b> §3 (avatar space), §4 (bones) and §5 (packets) of <a href="https://github.com/Ron81/posy/blob/main/spec/Posy.md" target="_blank" rel="noopener"><code>spec/Posy.md</code></a> are where every implementation has to agree. §2 is the session layer. Honestly, you can stop there — the rest is nice-to-have.</li>
-      <li><b>Grab the reference codec.</b> <a href="https://www.npmjs.com/package/posy-protocol" target="_blank" rel="noopener"><code>posy-protocol</code></a> on npm (<code>reference/js</code>): TypeScript, zero runtime dependencies. It's a leg-up, not a requirement.</li>
+      <li><b>Grab the reference codec.</b> <a href="https://www.npmjs.com/package/posy-protocol" target="_blank" rel="noopener"><code>posy-protocol</code></a> on npm (<code>reference/js</code>): TypeScript, zero runtime dependencies. For Python there's a single file to copy, <a href="https://github.com/Ron81/posy/tree/main/reference/python" target="_blank" rel="noopener"><code>posy.py</code></a>. Either one is a leg-up, not a requirement.</li>
       <li><b>Run it against the test vectors.</b> <code>testvectors/frames</code> checks the bytes — every <code>.bin</code> against its <code>.json</code>. <code>testvectors/poses</code> mostly catches anything you accidentally flipped.</li>
       <li><b>Watch it move.</b> The <a href="demo/">loopback demo</a> runs an avatar through a deliberately lossy channel — i.e. real, crap internet — right in the browser, no server.</li>
     </ol>
