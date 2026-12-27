@@ -6,6 +6,31 @@ that commit messages and the spec text do not keep in one place.
 
 ---
 
+## 0021 — What a session must guarantee
+
+**Date:** 2026-12-27 · **Status:** Proposed · **Affects:** §1.1, §2.1, §2.3–§2.6, §5.7
+
+### Context
+
+The spec relied on encryption, a checked identity and limits without asking for them. An implementation
+written from the text alone, and an attack on the example server, found places where two peers could
+differ or an honest sender was muted: an old `since` after 24.9 days, `seq` after a reconnect, frames of a
+withdrawn type, a grant without the type it requires, a declaration dropped without an answer.
+
+### Decision
+
+Encryption outside one's own machine or a test network; the `uid` from the login; any limit a server
+wants, or none, with room for ordinary use; at most one sentence for each of the other places, without a
+new byte or message. A service on plain `ws://` in the open no longer conforms.
+
+### Alternatives rejected
+
+- *Fixed limits.* A chat, a robot and an analysis need different ones, and 1.x cannot take a number back.
+- *Identifiers that tie a `session` to its `caps`, or a frame to its declaration.* No fault in use.
+- *Muting for frames of a type that was not granted.* A withdrawal would mute an honest sender.
+
+---
+
 ## 0020 — The direction of `z` in the root block
 
 **Date:** 2026-12-25 · **Status:** Proposed · **Affects:** §5.4

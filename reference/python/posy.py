@@ -378,15 +378,19 @@ def grant_declaration(sends: Collection[str], extra: tuple[int, int] | None = No
                       extra_max: tuple[int, int] = (255, 255)) -> list[str] | None:
     """The `allowed` list for a declaration (§2.1, §2.6).
 
-    None if the declaration breaks a rule: the answer is then the error UNAUTHORIZED_TYPE. A type
-    the server does not know is left out (§2.7). `extra` is the number of bones and values
+    None if the declaration breaks a rule: the answer is then the error UNAUTHORIZED_TYPE. Left out
+    are a type the server does not know (§2.7) and one whose required type is not in `grants`. `extra` is the number of bones and values
     declared, `grants` the types the server grants (all, if not given), `extra_max` its limits.
     """
     for name, kind in DATA_TYPES.items():
         if name in sends and (kind.requires is not None and kind.requires not in sends
                               or kind.excludes in sends):
             return None
-    allowed = [name for name in DATA_TYPES if name in sends and (grants is None or name in grants)]
-    if "extra" in allowed and (extra is None or extra[0] > extra_max[0] or extra[1] > extra_max[1]):
-        allowed.remove("extra")
+    allowed = []
+    for name, kind in DATA_TYPES.items():  # a required type stands before the one that needs it
+        if (name in sends and (grants is None or name in grants)
+                and (kind.requires is None or kind.requires in allowed)
+                and (name != "extra" or extra and any(extra)
+                     and extra[0] <= extra_max[0] and extra[1] <= extra_max[1])):
+            allowed.append(name)
     return allowed

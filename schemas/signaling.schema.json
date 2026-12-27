@@ -44,7 +44,7 @@
       "properties": {
         "bones": { "$ref": "#/$defs/extraNames", "description": "Bones of the avatar file outside §4. Each is transmitted as a rotation, 4 bytes." },
         "values": { "$ref": "#/$defs/extraNames", "description": "Scalar controls the avatar file defines, or names with the prefix 'app:'. Each is transmitted as one byte." },
-        "since": { "type": "integer", "minimum": 0, "description": "Session time (§2.2) in milliseconds from which this declaration applies. May be omitted in hello, where it is 0." }
+        "since": { "type": "integer", "minimum": 0, "description": "Session time (§2.2) in milliseconds from which this declaration applies. More than 10 s ahead counts as passed. May be omitted in hello, where it is 0." }
       }
     },
     "uid": {
@@ -88,7 +88,7 @@
         "session_id": { "type": "string", "minLength": 1 },
         "epoch_unix_ms": { "type": "integer", "minimum": 0, "description": "Session epoch; timestamp_ms in pose frames counts from here." },
         "transport": { "$ref": "#/$defs/transport" },
-        "multiplexed": { "type": "boolean", "description": "Whether this connection carries the §1.3 uid routing prefix on forwarded binary pose messages (spec §1.3/§2.1, added in 1.3.2). When true, every such message is prefixed for the whole connection, so the receiver parses the prefix unconditionally rather than guessing from byte 0. Optional; absent means false. A server that may multiplex more than one sender onto the socket MUST set it true from the first session; direct, one-sender-per-socket and single-client-loop connections leave it false." },
+        "multiplexed": { "type": "boolean", "description": "Whether forwarded pose messages on this connection carry the uid prefix of §1.3. Absent means false. A server that may ever put more than one sender on it sets it true in the first session." },
         "playspace": {
           "type": "object",
           "required": ["w", "h"],
@@ -216,15 +216,16 @@
       "examples": [{ "t": "subscribe", "peer_uid": "u_8f31", "tier": "FULL" }]
     },
     "rate": {
-      "description": "Server → Client (§2.4). The highest tier currently demanded by any of the sender's subscribers, in Hz. Senders MUST NOT exceed it (+10% tolerance). 0: nobody wants the sender's frames; it sends none until a rate above 0 arrives, its declaration and grant stay valid.",
+      "description": "Server → Client (§2.4). The highest tier currently demanded by any of the sender's subscribers, in Hz. Senders MUST NOT exceed it (+10% tolerance). 0: the sender sends no frames until a rate above 0 arrives, its declaration and grant stay valid.",
       "type": "object",
       "required": ["t", "hz"],
       "additionalProperties": false,
       "properties": {
         "t": { "const": "rate" },
-        "hz": { "type": "number", "minimum": 0 }
+        "hz": { "type": "number", "minimum": 0 },
+        "reason": { "enum": ["limit", "load"], "description": "Why the server asks for less than the subscribers want: a rule of its own, or overload." }
       },
-      "examples": [{ "t": "rate", "hz": 15 }, { "t": "rate", "hz": 0 }]
+      "examples": [{ "t": "rate", "hz": 15 }, { "t": "rate", "hz": 0 }, { "t": "rate", "hz": 0, "reason": "limit" }]
     },
     "error": {
       "description": "Server → Client (§2.5). Error handling is server-enforced. 'action' is free-form text in 1.0-draft (the only value that appears in the spec is the example \"POSE_MUTED\").",

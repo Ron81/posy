@@ -320,6 +320,15 @@ test("frames after a long pause start anew, whatever their numbers did meanwhile
   assert.equal(buffer.stream, 1); // a new stream
 });
 
+test("a sender that connects again and counts from 0 is followed at once (5.7)", () => {
+  const buffer = new PlayoutBuffer();
+  for (let i = 0; i < 10; i++) buffer.push(wire({ seq: 5000 + i, timestampMs: 1000 + i * 67 }), 2000 + i * 67);
+  buffer.push(wire({ seq: 0, timestampMs: 1700 }), 2700); // an old number and hardly newer: not enough
+  assert.equal(buffer.stream, 0);
+  for (let i = 0; i < 3; i++) buffer.push(wire({ seq: i, timestampMs: 2700 + i * 67 }), 3700 + i * 67);
+  assert.equal(buffer.stream, 1);
+});
+
 test("out of a freeze the avatar blends into the new stream instead of jumping (8.3 step 4)", () => {
   const buffer = new PlayoutBuffer({ delayMs: 100, holdMs: 1500, carryHalfLifeMs: 0, easeOutMs: 500, blendInMs: 200 });
   const rest = poseFromFrame(wire()), gap = new GapBlend(), head = (p) => angle(p.bones.head, Q);

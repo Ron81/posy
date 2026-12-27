@@ -5,7 +5,7 @@ import WebSocket from "ws";
 import { encode, decode } from "posy-protocol";
 
 import { start } from "../src/server.ts";
-import { poseCounters, settings } from "../src/relay.ts";
+import { onPoseControl, poseCounters, settings } from "../src/relay.ts";
 
 settings.rateHz = 15;
 let relay, wsUrl;
@@ -103,9 +103,13 @@ test("handshake, peers, forwarding unmodified, subscriptions, limits", async (t)
     await bob.until("frame again", () => bob.frames.length > before[0]);
   });
 
-  await t.test("a type that was not granted is dropped and reported", async () => {
+  await t.test("a type that was not granted is dropped, reported when it goes on, and the rest is forwarded", async () => {
     const before = bob.frames.length;
-    carol.ws.send(frame(1, { root: { x: 1, y: 1, z: 0, h: 32768 } })); // Carol was granted bones only
+    const root = frame(1, { root: { x: 1, y: 1, z: 0, h: 32768 } }); // Carol was granted bones only
+    for (let i = 0; i < 30; i++) carol.ws.send(root); // on their way when a type is withdrawn: no error
+    await sleep(100);
+    assert.equal(carol.control.some((m) => m.t === "error"), false);
+    carol.ws.send(root);
     const err = await carol.until("error", () => carol.control.find((m) => m.t === "error"));
     assert.equal(err.code, "UNAUTHORIZED_TYPE");
     carol.ws.send(frame(2));
@@ -194,6 +198,63 @@ test("handshake, peers, forwarding unmodified, subscriptions, limits", async (t)
 
   for (const c of [bob, carol]) c.ws.close();
   await sleep(100);
+});
+
+test("a server's own limit on the rate is named (2.4)", async () => {
+  const usual = settings.rateHz;
+  settings.rateHz = 10;
+  const una = await client("Una"), vic = await client("Vic");
+  await una.hello(["bones"]);
+  await vic.hello([]);
+  const last = (hz) => () => una.control.filter((m) => m.t === "rate" && m.hz === hz).at(-1);
+  assert.equal((await una.until("limited", last(10))).reason, "limit"); // Vic wants 15
+  vic.say({ t: "subscribe", peer_uid: una.id, tier: "MINIMAL" });
+  assert.equal((await una.until("as wanted", last(5))).reason, undefined);
+  settings.rateHz = usual;
+  for (const c of [una, vic]) c.ws.close();
+  await sleep(100);
+});
+
+test("a sender that ignores its rate gets no more through than it was told (2.5)", async () => {
+  const una = await client("Una"), vic = await client("Vic");
+  await una.hello(["bones"]);
+  await vic.hello([]);
+  vic.say({ t: "subscribe", peer_uid: una.id, tier: "MINIMAL" });
+  await una.until("5", () => una.control.some((m) => m.t === "rate" && m.hz === 5));
+  await sleep(1000 - (Date.now() % 1000)); // the relay counts by the second
+  for (let i = 0; i < 25; i++) { una.ws.send(frame(i)); await sleep(33); }
+  assert.ok(vic.frames.length >= 4 && vic.frames.length <= 6, `${vic.frames.length} frames`);
+  for (const c of [una, vic]) c.ws.close();
+  await sleep(100);
+});
+
+test("a tier ends when its peer is removed (2.4)", async () => {
+  const una = await client("Una"), vic = await client("Vic");
+  await una.hello(["bones"]);
+  await vic.hello([]);
+  const rate = () => una.control.filter((m) => m.t === "rate").at(-1)?.hz;
+  await una.until("wanted", () => rate() === 15);
+  vic.say({ t: "subscribe", peer_uid: una.id, tier: "OFF" });
+  await una.until("paused", () => rate() === 0);
+  una.say({ t: "caps", sends: [] }); // the camera is off: the peer is removed
+  await vic.until("removed", () => vic.control.some((m) => m.t === "peers" && m.remove.includes(una.id)));
+  una.say({ t: "caps", sends: ["bones"] });
+  await una.until("wanted again", () => rate() === 15);
+  for (const c of [una, vic]) c.ws.close();
+  await sleep(100);
+});
+
+test("a client that never reads is cut off, and one with too many declarations is told by the close", async () => {
+  let cut = 0;
+  const socket = { bufferedAmount: settings.unreadMaxBytes + 1, OPEN: 1, readyState: 1, terminate: () => cut++, send: () => assert.fail("more to read") };
+  onPoseControl({ socket, uid: "u", roomId: "lobby" }, { t: "ping", t1: 0 });
+  assert.equal(cut, 1);
+
+  const una = await client("Una");
+  const code = new Promise((resolve) => una.ws.on("close", resolve));
+  await una.hello(["bones"]);
+  for (let i = 0; i < settings.declare.burst; i++) una.say({ t: "caps", sends: ["bones"] });
+  assert.equal(await code, 1008); // dropped in silence, it would take the next `session` for the answer
 });
 
 test("extra_max", async (t) => {

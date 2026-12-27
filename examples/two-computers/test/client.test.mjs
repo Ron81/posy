@@ -70,7 +70,7 @@ test("changed extras: until `since` the previous declaration counts, at the rela
   say({ t: "hello", protocol: "posy/1", caps: { sends: ["bones", "extra"], extra: list(2, 0) } });
   await until("the clock", () => epoch && sessions === 1);
   const peer = await until("cat at dog's", () => [...dog.peers.values()][0]);
-  const since = Date.now() - epoch + 60_000;
+  const since = Date.now() - epoch + 8_000;
   say({ t: "caps", sends: ["bones", "extra"], extra: list(5, since) });
   await until("the second grant", () => sessions === 2);
 
@@ -95,6 +95,14 @@ test("the declarations kept: in order, replaced by an earlier one, across the wr
   assert.equal(declarationAt([d(500)], 499), undefined);
   assert.equal(declarationAt([d(0xfffffff0), d(16)], 3).since, 0xfffffff0);
   assert.equal(declarationAt([d(0xfffffff0), d(16)], 16).since, 16);
+  // A room open for 25 days: extras declared at its start still count, also beside a new declaration.
+  const day = 24 * 3600_000, now = 25 * day;
+  assert.equal(declarationAt([d(0)], now).since, 0);
+  assert.equal(declarationAt(withDeclaration([d(0)], d(now + 500)), now).since, 0);
+  assert.equal(declarationAt(withDeclaration([d(0)], d(now + 500)), now + 500).since, now + 500);
+  // Declared twice before the first applies: the later one holds, and the first does not come back.
+  const twice = withDeclaration(withDeclaration([d(0)], d(9_000)), d(500));
+  assert.deepEqual([499, 500, 9_000].map((at) => declarationAt(twice, at).since), [0, 500, 500]);
   let list = [];
   for (let i = 0; i < 20; i++) list = withDeclaration(list, d(i * 1000));
   assert.equal(list.length, 4);
@@ -110,12 +118,15 @@ test("a late frame: the motion is carried on for 250 ms, then the pose is held (
 });
 
 test("a page of another site cannot connect; a program can", async () => {
-  const outcome = (origin) => new Promise((resolve) => {
-    const socket = new WebSocket(url + "pair", origin ? { origin } : {});
+  const outcome = (origin, host) => new Promise((resolve) => {
+    const socket = new WebSocket(url + "pair", { ...(origin ? { origin } : {}), ...(host ? { headers: { host } } : {}) });
     socket.on("open", () => { socket.close(); resolve("open"); });
     socket.on("error", () => resolve("refused"));
   });
   assert.equal(await outcome("http://example.com"), "refused");
   assert.equal(await outcome(`http://127.0.0.1:${server.port}`), "open");
+  assert.equal(await outcome("http://my-pc:8787", "my-pc:8787"), "open");
+  // A name of somebody else's that points here: page and address agree, and it is still not ours.
+  assert.equal(await outcome("http://example.com:8787", "example.com:8787"), "refused");
   assert.equal(await outcome(), "open");
 });

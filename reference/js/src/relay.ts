@@ -44,8 +44,8 @@ export interface ServerLimits {
 
 /**
  * The server's answer to a declaration: the `allowed` list, or null if the declaration breaks
- * a rule of §2.1 and is rejected with UNAUTHORIZED_TYPE. A type the server does not know is
- * left out (§2.7). `extra` holds the lengths of the two lists.
+ * a rule of §2.1 and is rejected with UNAUTHORIZED_TYPE. Left out are a type the server does not
+ * know (§2.7) and one whose required type its policy does not grant. `extra` holds the lengths of the two lists.
  */
 export function grantDeclaration(sends: readonly string[], extra?: ExtraCounts, limits: ServerLimits = {}): string[] | null {
   for (const t of DATA_TYPES) {
@@ -54,8 +54,10 @@ export function grantDeclaration(sends: readonly string[], extra?: ExtraCounts, 
     if (t.excludes && sends.includes(t.excludes)) return null;
   }
   const max = limits.extraMax ?? { bones: 255, values: 255 };
-  return DATA_TYPES.map((t) => t.name as string).filter((name) => {
-    if (!sends.includes(name) || (limits.grants && !limits.grants.includes(name))) return false;
-    return name !== 'extra' || (extra !== undefined && extra.bones <= max.bones && extra.values <= max.values);
-  });
+  const allowed: string[] = [];
+  for (const { name, requires } of DATA_TYPES) { // a required type stands before the one that needs it
+    if (sends.includes(name) && (!limits.grants || limits.grants.includes(name)) && (!requires || allowed.includes(requires))
+      && (name !== 'extra' || (extra && extra.bones + extra.values > 0 && extra.bones <= max.bones && extra.values <= max.values))) allowed.push(name);
+  }
+  return allowed;
 }

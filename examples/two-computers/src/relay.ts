@@ -31,7 +31,7 @@
 import {
   type ExtraDeclaration, type ExtraLimits, type Grant, type PoseClientMessage, type PoseErrorCode, type PosePeer,
   type PoseServerMessage, type PoseTier, type PoseType,
-  FRAME_HEADER_BYTES, NO_GRANT, POSE_PROTOCOL, UID_MAX_BYTES, checkFrame, fitsExtraMax, grantAt, grantOf, validateDeclaration, withDeclaration,
+  FRAME_HEADER_BYTES, NO_GRANT, POSE_PROTOCOL, UID_MAX_BYTES, checkFrame, grantAt, grantOf, granted, validateDeclaration, withDeclaration,
 } from "./wire.ts";
 import type { WebSocket } from "ws";
 
@@ -47,7 +47,7 @@ export interface RelaySettings {
   playspace: { w: number; h: number };
   /** The most extra bones and values one sender may declare (2.6). */
   extraMax: ExtraLimits;
-  /** More invalid frames than this within the window mute the sender. */
+  /** More malformed frames than this within the window mute the sender; as many with a type that was not granted are told it (2.5). */
   malformed: RateLimit;
   /** `silence` messages forwarded per sender. */
   silence: RateLimit;
@@ -59,6 +59,8 @@ export interface RelaySettings {
   wantsMax: number;
   /** A receiver with more than this waiting in its socket gets no further frame for now, bytes. */
   receiverBacklogBytes: number;
+  /** A client with more than this waiting in its socket is cut off, bytes. */
+  unreadMaxBytes: number;
   /** The same error is told a sender again only after this long. */
   errorRepeatMs: number;
 }
@@ -69,10 +71,11 @@ export const settings: RelaySettings = {
   extraMax: { bones: 64, values: 64 },
   malformed: { burst: 30, windowMs: 10_000 },
   silence: { burst: 6, windowMs: 10_000 },
-  subscribe: { burst: 60, windowMs: 10_000 },
+  subscribe: { burst: 256, windowMs: 10_000 },
   declare: { burst: 30, windowMs: 10_000 },
   wantsMax: 256,
   receiverBacklogBytes: 64 * 1024,
+  unreadMaxBytes: 4 * 1024 * 1024,
   errorRepeatMs: 10_000,
 };
 
@@ -135,6 +138,8 @@ interface Member {
   /** When the last frame of each peer was forwarded to this member. */
   forwardedAt: Map<string, number>;
   invalidAt: number[];
+  /** When its last frames with a type that was not granted came, within the window. */
+  unauthorizedAt: number[];
   /** When its last `silence` messages came, within the window. */
   silencedAt: number[];
   /** When its last `subscribe` messages came, within the window. */
@@ -163,6 +168,8 @@ export function poseCounters(): PoseCounters { return { ...counters }; }
 const rooms = new Map<string, Map<string, Member>>();
 
 function sendControl(conn: Connection, message: PoseServerMessage): void {
+  // A client that asks and never reads would fill this server's memory with the answers.
+  if (conn.socket.bufferedAmount > settings.unreadMaxBytes) { conn.socket.terminate(); return; }
   if (conn.socket.readyState === conn.socket.OPEN) conn.socket.send(JSON.stringify(message));
 }
 function sendError(member: Member | null, conn: Connection, code: PoseErrorCode, detail: string, action?: string): void {
@@ -175,22 +182,20 @@ function sendError(member: Member | null, conn: Connection, code: PoseErrorCode,
   sendControl(conn, { t: "error", code, detail, ...(action ? { action } : {}) });
   report({ event: "error", uid: conn.uid, roomId: conn.roomId, detail: { code, detail } });
 }
-/** A sender's rate: the highest tier another member wants, no more than its own limit; 0 (paused) when nobody wants its frames. */
-function rateOf(room: Map<string, Member>, member: Member): number {
-  let hz = 0;
-  for (const other of room.values()) {
-    const tier = other.wants.get(member.uid) ?? DEFAULT_TIER;
-    if (other !== member && tier !== "OFF") hz = Math.max(hz, TIERS[tier]);
-  }
-  return Math.min(hz, member.rateHz);
-}
 /** Tell a sender its rate when it changed; `always` after a new `session`. */
 function updateRate(room: Map<string, Member>, member: Member, always = false): void {
   if (!member.sends.length) { member.sentRate = null; return; }
-  const hz = rateOf(room, member);
+  let wanted = 0; // the highest tier another member wants; 0 when nobody wants its frames
+  for (const other of room.values()) {
+    const tier = other.wants.get(member.uid) ?? DEFAULT_TIER;
+    if (other !== member && tier !== "OFF") wanted = Math.max(wanted, TIERS[tier]);
+  }
+  const hz = Math.min(wanted, member.rateHz);
   if (!always && hz === member.sentRate) return;
   member.sentRate = hz;
-  sendControl(member.conn, { t: "rate", hz });
+  member.window.count = 0; // what came at the old rate does not count against the new one
+  // Less than the others want, by this server's own limit: say so (2.4).
+  sendControl(member.conn, { t: "rate", hz, ...(hz < wanted && hz === settings.rateHz ? { reason: "limit" } : {}) });
 }
 const updateRates = (room: Map<string, Member>): void => { for (const m of room.values()) updateRate(room, m); };
 const peerOf = (m: Member): PosePeer => ({ uid: m.uid, consumer_id: m.uid, sends: m.sends, ...(m.extra ? { extra: m.extra } : {}) });
@@ -203,10 +208,7 @@ function declare(room: Map<string, Member>, member: Member, sends: unknown, extr
     sendError(member, member.conn, "UNAUTHORIZED_TYPE", "invalid declaration: " + checked.reason);
     member.sends = []; member.extra = undefined; member.extras = [];
   } else {
-    // The grant: the declaration reduced by server policy. Extras beyond the limits are not
-    // granted, as a whole (2.6); the client may declare again within them.
-    const extraFits = !checked.extra || fitsExtraMax(checked.extra, limits);
-    member.sends = checked.sends.filter((t) => settings.allowed.includes(t) && (t !== "extra" || extraFits));
+    member.sends = granted(checked.sends, checked.extra, settings.allowed, limits);
     member.extra = member.sends.includes("extra") ? checked.extra : undefined;
     member.extras = member.extra ? withDeclaration(member.extras, member.extra) : []; // withdrawn: none counts any more
   }
@@ -222,7 +224,10 @@ function declare(room: Map<string, Member>, member: Member, sends: unknown, extr
   const announce: PoseServerMessage = member.sends.length
     ? { t: "peers", add: [peerOf(member)], remove: [] }
     : { t: "peers", add: [], remove: [member.uid] };
-  for (const other of room.values()) if (other !== member) sendControl(other.conn, announce);
+  for (const other of room.values()) if (other !== member) {
+    if (!member.sends.length) other.wants.delete(member.uid); // removed: its tier ends (2.4)
+    sendControl(other.conn, announce);
+  }
 }
 
 /** A control message (JSON with a `t` field) from a client. */
@@ -256,12 +261,12 @@ export function onPoseControl(conn: Connection, msg: PoseClientMessage): void {
     const before = room.get(uid);
     const kept = before && before.conn === conn ? before : undefined;
     const declaredAt = kept?.declaredAt ?? [];
-    if (!within(declaredAt, settings.declare, Date.now())) { counters.declareDropped++; return; }
+    if (!within(declaredAt, settings.declare, Date.now())) { counters.declareDropped++; conn.socket.close(1008, "too many declarations"); return; }
     const asked = msg.caps.max_rate_hz;
     const member: Member = {
       conn, uid, routing: Buffer.concat([Buffer.from([name.length]), name]), sends: [], extras: [], grant: NO_GRANT,
       rateHz: Math.max(1, Math.min(settings.rateHz, typeof asked === "number" && asked > 0 ? asked : settings.rateHz)), sentRate: null,
-      wants: new Map(), forwardedAt: new Map(), invalidAt: kept?.invalidAt ?? [], silencedAt: kept?.silencedAt ?? [], subscribedAt: kept?.subscribedAt ?? [],
+      wants: new Map(), forwardedAt: new Map(), invalidAt: kept?.invalidAt ?? [], unauthorizedAt: kept?.unauthorizedAt ?? [], silencedAt: kept?.silencedAt ?? [], subscribedAt: kept?.subscribedAt ?? [],
       declaredAt, muted: kept?.muted ?? false, lastErrorAt: {}, window: { second: 0, count: 0, over: 0 },
     };
     room.set(uid, member); // a second hello from the same user replaces the first
@@ -280,7 +285,7 @@ export function onPoseControl(conn: Connection, msg: PoseClientMessage): void {
   }
   if (msg.t === "caps") {
     // Each declaration is told to everyone in the room: limited with `hello`, in one count.
-    if (!within(member.declaredAt, settings.declare, Date.now())) { counters.declareDropped++; return; }
+    if (!within(member.declaredAt, settings.declare, Date.now())) { counters.declareDropped++; conn.socket.close(1008, "too many declarations"); return; }
     declare(room, member, msg.sends, msg.extra, roomId);
   } else if (msg.t === "subscribe") {
     if (!within(member.subscribedAt, settings.subscribe, Date.now())) { counters.subscribeDropped++; return; }
@@ -315,32 +320,30 @@ export function onPoseFrame(conn: Connection, frame: Uint8Array): void {
   if (verdict === "malformed") {
     counters.malformed++;
     // More than the limit within the window mutes the sender until it reconnects.
-    const malformed = settings.malformed;
-    member.invalidAt.push(now);
-    while (member.invalidAt.length && now - member.invalidAt[0]! > malformed.windowMs) member.invalidAt.shift();
-    if (member.invalidAt.length > malformed.burst) {
+    if (!within(member.invalidAt, settings.malformed, now)) {
       member.muted = true;
-      sendError(member, conn, "MALFORMED_THRESHOLD", `${member.invalidAt.length} invalid frames / ${malformed.windowMs / 1000}s`, "POSE_MUTED");
-      report({ event: "muted", uid: conn.uid, roomId: conn.roomId, detail: { invalid: member.invalidAt.length } });
+      sendError(member, conn, "MALFORMED_THRESHOLD", `more than ${settings.malformed.burst} invalid frames / ${settings.malformed.windowMs / 1000}s`, "POSE_MUTED");
+      report({ event: "muted", uid: conn.uid, roomId: conn.roomId, detail: {} });
     }
     return;
   }
   if (verdict === "unauthorized") {
     counters.unauthorized++;
-    sendError(member, conn, "UNAUTHORIZED_TYPE", "frame carries a type that was not granted");
+    // A few are on their way when a type is withdrawn; a sender that goes on is told (2.5).
+    if (!within(member.unauthorizedAt, settings.malformed, now)) sendError(member, conn, "UNAUTHORIZED_TYPE", "frames carry a type that was not granted");
     return;
   }
 
   // Rate: frames beyond the granted rate (+10 %) within a second are dropped.
-  const second = Math.floor(now / 1000);
+  const second = Math.floor(now / 1000), hz = member.sentRate || member.rateHz; // at 0 a few frames are still on their way
   if (member.window.second !== second) {
-    member.window.over = member.window.second === second - 1 && member.window.count > member.rateHz * RATE_TOLERANCE ? member.window.over + 1 : 0;
+    member.window.over = member.window.second === second - 1 && member.window.count > hz * RATE_TOLERANCE ? member.window.over + 1 : 0;
     member.window.second = second; member.window.count = 0;
   }
   member.window.count++;
-  if (member.window.count > Math.ceil(member.rateHz * RATE_TOLERANCE)) {
+  if (member.window.count > Math.ceil(hz * RATE_TOLERANCE)) {
     counters.overRate++;
-    if (member.window.over >= RATE_REPORT_AFTER_WINDOWS) sendError(member, conn, "RATE_EXCEEDED", `more than ${member.rateHz} frames per second`);
+    if (member.window.over >= RATE_REPORT_AFTER_WINDOWS) sendError(member, conn, "RATE_EXCEEDED", `more than ${hz} frames per second`);
     return;
   }
 
@@ -354,7 +357,7 @@ export function onPoseFrame(conn: Connection, frame: Uint8Array): void {
     if (socket.readyState !== socket.OPEN) continue;
     // Thinning only where the tier is below what the sender was told to send: otherwise two
     // frames that arrive close together would cost a receiver one of them for nothing.
-    if (TIERS[tier] < (member.sentRate || member.rateHz) && now - (other.forwardedAt.get(member.uid) ?? 0) < (1000 / TIERS[tier]) * TIER_INTERVAL_SHARE) { counters.belowTier++; continue; }
+    if (TIERS[tier] < hz && now - (other.forwardedAt.get(member.uid) ?? 0) < (1000 / TIERS[tier]) * TIER_INTERVAL_SHARE) { counters.belowTier++; continue; }
     if (socket.bufferedAmount > settings.receiverBacklogBytes) { counters.receiverBacklog++; continue; }
     other.forwardedAt.set(member.uid, now);
     packet ??= Buffer.concat([member.routing, frame]);

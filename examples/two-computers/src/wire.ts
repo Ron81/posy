@@ -21,6 +21,9 @@ export const POSE_TYPES = [
 ] as const;
 export type PoseType = (typeof POSE_TYPES)[number];
 
+/** The type each of these needs beside it (2.1). */
+const REQUIRES: Partial<Record<PoseType, PoseType>> = { legs: "bones", toes: "legs", finger_bones: "bones", perfect_sync: "expressions" };
+
 export type PoseTier = "FULL" | "NORMAL" | "MINIMAL" | "OFF";
 export const POSE_TIERS: readonly PoseTier[] = ["FULL", "NORMAL", "MINIMAL", "OFF"];
 
@@ -136,7 +139,7 @@ export interface PosePeer {
 }
 export interface PosePeers { t: "peers"; add: PosePeer[]; remove: string[] }
 /** The most frames per second a sender may send (2.4). 0: nobody wants its frames, pause until the next `rate`. */
-export interface PoseRate { t: "rate"; hz: number }
+export interface PoseRate { t: "rate"; hz: number; /** Why the server asks for less than the others want: "limit" or "load" (2.4). */ reason?: string }
 export interface PosePong { t: "pong"; t1: number; ts: number }
 export type PoseErrorCode = "BAD_VERSION" | "UNAUTHORIZED_TYPE" | "MALFORMED_THRESHOLD" | "RATE_EXCEEDED" | "UNSUPPORTED_TRANSPORT";
 export interface PoseError { t: "error"; code: PoseErrorCode; detail?: string; action?: string }
@@ -146,10 +149,10 @@ export type PoseServerMessage = PoseSession | PosePeers | PoseRate | PosePong | 
 
 // ---- declaration and grant --------------------------------------------------------------
 
-/** The longest name of an extra bone or value a declaration may carry: a longer one refuses the whole declaration. */
+/** The longest name of an extra bone or value a declaration may carry: with a longer one the extras are not granted. */
 export const EXTRA_NAME_MAX = 200;
-const isStringList = (v: unknown, max: number): v is string[] =>
-  Array.isArray(v) && v.length <= max && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= EXTRA_NAME_MAX);
+const isNameList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length <= 255 && v.every((x) => typeof x === "string" && x.length > 0 && utf8Length(x) <= EXTRA_NAME_MAX) && new Set(v).size === v.length;
 
 /**
  * Check a declaration (specification 2.1, 2.6): the dependencies between the types and the
@@ -165,18 +168,20 @@ export function validateDeclaration(
     if (typeof s !== "string") return { ok: false, reason: "a type is not a string" };
     if ((POSE_TYPES as readonly string[]).includes(s)) set.add(s as PoseType);
   }
-  if (set.has("legs") && !set.has("bones")) return { ok: false, reason: "legs requires bones" };
-  if (set.has("toes") && !set.has("legs")) return { ok: false, reason: "toes requires legs" };
-  if (set.has("finger_bones") && !set.has("bones")) return { ok: false, reason: "finger_bones requires bones" };
+  for (const t of set) if (REQUIRES[t] && !set.has(REQUIRES[t])) return { ok: false, reason: `${t} requires ${REQUIRES[t]}` };
   if (set.has("finger_bones") && set.has("fingers")) return { ok: false, reason: "fingers and finger_bones exclude each other" };
-  if (set.has("perfect_sync") && !set.has("expressions")) return { ok: false, reason: "perfect_sync requires expressions" };
-  const ordered = POSE_TYPES.filter((t) => set.has(t));
-  if (!set.has("extra")) return { ok: true, sends: ordered };
-  const e = extra as Partial<ExtraDeclaration> | undefined;
-  if (!e || !isStringList(e.bones, 255) || !isStringList(e.values, 255)) return { ok: false, reason: "extra needs bones and values lists of at most 255 names" };
-  if (new Set(e.bones).size !== e.bones.length || new Set(e.values).size !== e.values.length) return { ok: false, reason: "extra names must be unique" };
-  const since = typeof e.since === "number" && Number.isFinite(e.since) ? e.since : 0;
-  return { ok: true, sends: ordered, extra: { bones: e.bones, values: e.values, since } };
+  // Without two proper lists and a name in one of them the extras are not granted; the rest stands (2.6).
+  const { bones, values, since } = (extra ?? {}) as Partial<ExtraDeclaration>;
+  const names = isNameList(bones) && isNameList(values) && bones.length + values.length > 0 ? { bones, values, since: Number.isFinite(since) ? since! : 0 } : null;
+  if (!names) set.delete("extra");
+  return { ok: true, sends: POSE_TYPES.filter((t) => set.has(t)), ...(names && set.has("extra") ? { extra: names } : {}) };
+}
+
+/** What is granted of a checked declaration: a type falls with the one it requires (2.1), extras beyond the limit as a whole (2.6). */
+export function granted(sends: readonly PoseType[], extra: ExtraDeclaration | undefined, allowed: readonly string[], max: ExtraLimits): PoseType[] {
+  const out: PoseType[] = []; // in the order of POSE_TYPES: a required type stands before the one that needs it
+  for (const t of sends) if (allowed.includes(t) && (!REQUIRES[t] || out.includes(REQUIRES[t])) && (t !== "extra" || fitsExtraMax(extra!, max))) out.push(t);
+  return out;
 }
 
 /** What a granted declaration allows in a frame header. */
@@ -215,12 +220,12 @@ export function grantOf(sends: readonly PoseType[], extra?: ExtraDeclaration): G
 /** How many declarations of extras are kept per sender: the one in force, those to come, one before. */
 const DECLARATIONS_KEPT = 4;
 
-/** Session times are 32 bits wide and wrap: true when `a` is not before `b` (5.7). */
-const reached = (a: number, b: number): boolean => ((a - b) | 0) >= 0;
+/** How far `since` lies ahead of session time `at`, which wraps (5.7). Below 0 it has passed, and so has one more than 10 s ahead (2.6). */
+const ahead = (since = 0, at = 0): number => { const ms = (since - at) | 0; return ms > 10_000 ? -1 : ms; };
 
 /** The list with one more declaration, oldest first. One that was to apply later than `next` is replaced by it. */
 export function withDeclaration(list: readonly ExtraDeclaration[], next: ExtraDeclaration): ExtraDeclaration[] {
-  return [...list.filter((d) => !reached(d.since ?? 0, next.since ?? 0)), next].slice(-DECLARATIONS_KEPT);
+  return [...list.filter((d) => ahead(d.since, next.since) < 0), next].slice(-DECLARATIONS_KEPT);
 }
 
 /**
@@ -228,7 +233,7 @@ export function withDeclaration(list: readonly ExtraDeclaration[], next: ExtraDe
  * Until then the previous one counts; undefined when there is none.
  */
 export function declarationAt(list: readonly ExtraDeclaration[], timestampMs: number): ExtraDeclaration | undefined {
-  for (let i = list.length - 1; i >= 0; i--) if (reached(timestampMs, list[i]!.since ?? 0)) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (ahead(list[i]!.since, timestampMs) <= 0) return list[i];
   return undefined;
 }
 

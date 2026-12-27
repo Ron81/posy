@@ -5,7 +5,7 @@ The spec follows the versioning rules in §9 (major version = channel protocol s
 
 ## [Unreleased]
 
-No change to frames or messages.
+No byte of a frame changes. The one addition to a message is the optional `reason` of `rate`.
 
 ### Added
 - **`AGENTS.md`**: what to read and what to check for each job (codec, sender, receiver, server,
@@ -27,8 +27,31 @@ No change to frames or messages.
   Motion analysis and robotics work in Python, and had to write the codec themselves. It passes all test
   vectors, and CI runs them on Python 3.10 and the current release. A file to copy and not a package on
   PyPI: nothing to publish and keep in step with the releases.
+- **`reason` on `rate`** (§2.4): `"limit"` or `"load"` when a server asks for less than the subscribers
+  want, so that a sender can tell its user why.
+
+### Security and robustness (`docs/DECISIONS.md` 0021)
+- **Encryption** (§1.1) is required outside one's own machine or a test network.
+- **The `uid` comes from the login** (§2.3); the one in `hello` is a claim. In a room it belongs
+  to one connection at a time, so that a dead connection cannot take a live peer with it. Several devices
+  of one user stay possible, each with a `uid` of its own.
+- **Limits** (§2.5): a server may set any, or none, and leaves room for ordinary use. It does not drop a
+  `hello` or `caps` without an answer: the client took the next `session` for the grant and was muted.
+- **Which declaration of extras a frame follows** (§2.6) is defined once, also for several at a time. A
+  `since` more than 10 s ahead is an old one: in a room open for more than 24.9 days, extras declared
+  with `since` 0 did not apply, not even those of a newcomer.
+- **A sender that starts anew** (§5.7) is followed after 1 s; up to 32768 of its frames counted as old.
+  A receiver that joins again starts without peers and order state (§2.3).
+- **`UNAUTHORIZED_TYPE`** (§2.5) is reported after 30 frames in 10 s and mutes nobody.
+- **A type falls with the type it requires**, and `"extra"` without names is not granted (§2.1, §2.6).
+- **A tier** (§2.4) ends when its peer is removed. Server and receiver could differ on a peer that came back.
+- **`examples/two-computers`**: the relay holds a sender to the rate it was told and not to the sender's
+  own maximum, cuts off a client that never reads, counts the length of names in bytes, and accepts a
+  page only from an address or a computer name without a dot.
 
 ### Changed
+- **§1 and §2** are about a quarter shorter: repetitions, history and explanations are gone, the rules are the
+  same.
 - **Loopback demo**: a robot modelled in code takes the place of the stick figure. Its face shows every
   expression weight, its legs are those of the reference skeleton of the pose vectors, and its left
   and right side differ in colour. In the seated poses the hands lie on the thighs.
@@ -52,6 +75,8 @@ No change to frames or messages.
   and no longer a `quat` field that no frame vector has. The test of `quaternions.csv` also unpacks.
 
 ### Fixed
+- **Codec**: `decode` refused a frame with `HAS_EXTRA` and no block at a receiver without a declaration,
+  which §5.1 accepts.
 - **§5.3**: the largest angular error of the quaternion encoding is 0.274°, not ≈ 0.25°. The encoding
   is unchanged. FAQ and site follow.
 - **§5.5, integration note**: it said that finger joint rotations never go over the wire. Since 1.4.0

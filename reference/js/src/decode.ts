@@ -57,17 +57,11 @@ export function decode(bytes: Uint8Array, extra?: ExtraCounts): Frame {
   const n = popcount64(mask);
   const exprLen = b3 ? (b0 ? 54 : 15) : 0;
   const b5 = (flags & FLAG_HAS_EXTRA) !== 0;
-  const fixed = 16 + 4 * n + (b1 ? 8 : 0) + (b2 ? 24 : 0) + exprLen;
-  if (b5 && !extra) {
-    // No declaration for this frame: everything after the known blocks is the extras block.
-    if (len <= fixed) throw new PosyDecodeError(`length ${len}: HAS_EXTRA set but no extras block`);
-  } else {
-    const need = fixed + (b5 ? 4 * extra!.bones + extra!.values : 0);
-    // A block of a later revision sits behind flag bit 6 or 7, after the blocks known here:
-    // the frame may then be longer, and the bytes after `need` are not read (§9).
-    const later = (flags & FLAG_LATER_BLOCK) !== 0;
-    if (later ? len < need : len !== need) throw new PosyDecodeError(`length ${len} != required ${need}`);
-  }
+  const need = 16 + 4 * n + (b1 ? 8 : 0) + (b2 ? 24 : 0) + exprLen + (b5 && extra ? 4 * extra.bones + extra.values : 0);
+  // Longer is right only for what is not read: extras without a declaration (§5.1), or a block of
+  // a later revision behind flag bit 6 or 7, which sits after the blocks known here (§9).
+  const mayBeLonger = (b5 && !extra) || (flags & FLAG_LATER_BLOCK) !== 0;
+  if (mayBeLonger ? len < need : len !== need) throw new PosyDecodeError(`length ${len} != required ${need}`);
 
   // Consume a quaternion for every set bit, including reserved/unknown ones (§9),
   // so downstream offsets stay aligned. Unknown bones are still stored by bit.

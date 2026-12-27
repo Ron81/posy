@@ -42,10 +42,10 @@ test('encoder refuses what a frame cannot carry', () => {
   }
 });
 
-test('extras: HAS_EXTRA without a block is rejected', () => {
+test('extras: HAS_EXTRA without a block is rejected under a declaration, ignored without one (§5.1)', () => {
   const bytes = encode(minimal());
   bytes[1] |= 0x20;
-  assert.throws(() => decode(bytes), PosyDecodeError);
+  assert.equal(decode(bytes).extra, undefined);
   assert.throws(() => decode(bytes, { bones: 1, values: 0 }), PosyDecodeError);
 });
 

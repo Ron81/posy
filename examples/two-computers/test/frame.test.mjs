@@ -17,11 +17,13 @@ test("a declaration is checked for what each type requires; a type the relay doe
   }
   // "tongue" was a type until 1.4.1; "wings" is no type at all. Neither is granted, the rest is (2.7).
   assert.deepEqual(validateDeclaration(["bones", "tongue", "wings", "expressions"], undefined), { ok: true, sends: ["bones", "expressions"] });
-  assert.equal(validateDeclaration(["bones", "extra"], undefined).ok, false);
+  // Extras without proper lists are not granted, and the rest stands (2.6).
+  for (const lists of [undefined, { bones: [], values: [] }, { bones: ["a", "a"], values: [] }, { bones: ["a"] }]) {
+    assert.deepEqual(validateDeclaration(["bones", "extra"], lists), { ok: true, sends: ["bones"] });
+  }
   const withExtra = validateDeclaration(["bones", "extra"], { bones: ["tail.001"], values: ["blush"] });
   assert.equal(withExtra.ok, true);
   assert.equal(withExtra.extra.since, 0);
-  assert.equal(validateDeclaration(["bones", "extra"], { bones: ["a", "a"], values: [] }).ok, false);
 });
 
 test("the grant is the header mask and flags of the granted types", () => {

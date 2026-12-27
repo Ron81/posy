@@ -36,9 +36,9 @@ physics, props, scene state.
 ## 1. Transport
 
 ### 1.1 Pose data
-- Pose data MAY be carried on either of two transport lanes, depending on deployment:
+- Pose data MAY be carried on either of two lanes, each primary in its deployment:
 
-  **SCTP data channel** — the lane for direct and browser-to-browser links:
+  **SCTP data channel**, for direct and browser-to-browser links:
   ```js
   pc.createDataChannel("avatar-pose", {
     ordered: false,
@@ -46,53 +46,29 @@ physics, props, scene state.
     protocol: "posy/1"
   });
   ```
-  Its unordered, zero-retransmit delivery matches the protocol's premise that a late
-  pose frame is useless.
 
-  **WebSocket** — the lane for server-relay deployments. Where a deployment relays pose
-  frames over WebSocket (for example because native server-side WebRTC is unavailable),
-  pose frames MAY be carried over a reliable WebSocket instead. Each frame is carried as
-  a single binary WebSocket message. The negotiated lane is declared in the
-  `hello`/`session` handshake (§2.1).
+  **WebSocket**, for server relays: each frame is one binary WebSocket message.
 
-  Neither lane is a "fallback" for the other — each is primary in its deployment context.
+  The lane is agreed in the `hello`/`session` handshake (§2.1).
 
-  > **A note on privacy (informational).** Posy does not mind how you move its frames,
-  > and this spec ties it to no single topology. One thing is worth keeping in mind: a
-  > direct peer-to-peer link reveals each participant's IP address to the others — WebRTC
-  > signals the public address in its ICE candidates. Among people who already know and
-  > trust each other that is usually fine; in a room that strangers can join it is an easy
-  > thing to misuse. A server-relay deployment handles this for you, since peers only ever
-  > see the server. If you stay peer-to-peer in a space open to strangers, consider forcing
-  > a TURN relay so no one's address is on display. Pose frames are small, so relaying them
-  > through a server costs very little — which often makes it the simplest *and* the kindest
-  > choice for public, multi-user rooms.
+- **Encryption.** Outside one's own machine or a test network, frames and signaling between client and
+  server MUST be encrypted: a WebSocket as `wss://`; a WebRTC data channel always is.
+
+  > **Privacy (informative).** A direct peer-to-peer link shows each participant's IP address to the
+  > others. In a room that strangers can join, use a server relay, or force a TURN relay.
 
 - A lost pose frame MUST NOT be retransmitted. Late frames are useless by definition.
 - Every pose frame MUST fit in a single datagram (SCTP) or single WebSocket message (WS).
-  Implementations MUST NOT emit a pose frame larger than 1100 bytes. v1 frames with the
-  defined bones and blocks are ≤ 298 bytes: 202 bytes with the compact finger block and every
-  other block, or 298 bytes when fingers are carried per-joint (`finger_bones`, §4) instead of
-  the compact block — the two are mutually exclusive. Declared extras (§5.8) add their declared
-  size on top. Fragmentation never occurs at these sizes. Reserved `bone_mask` bits 55–63 add
-  nothing: a relay rejects a frame that sets one (§1.2).
+  Implementations MUST NOT emit a pose frame larger than 1100 bytes. The defined bones and blocks take at
+  most 298 bytes, 202 with the compact finger block (§6); declared extras (§5.8) add their declared size.
 
 #### Reconciling WebSocket with the loss-tolerant design
 
-A WebSocket is reliable and ordered. "MUST NOT retransmit" (above) is a **Posy-layer**
-rule: Posy never retransmits a pose frame. It does not require the transport to be lossy.
-The mismatch is reconciled as follows:
-
-- **Sender.** On the WebSocket lane the sender SHOULD bound its send buffer and **drop**
-  (not enqueue) a new pose frame while the socket's `bufferedAmount` exceeds a small
-  threshold of roughly one to two frames. This re-creates zero-retransmit semantics at the
-  application layer and keeps TCP from backing up a queue of stale frames.
-- **Receiver.** Stale frames are discarded exactly as on the SCTP lane: a frame older than
-  the newest already released for playout is dropped (§5.7), and the jitter buffer (§8.1)
-  handles the rest. No receiver change is needed.
-- **Cost.** TCP head-of-line blocking can still delay a fresh frame behind an older one in
-  flight; the receiver drops the stale frame but the fresh one may arrive late. This is the
-  accepted cost of the WebSocket lane — latency-critical paths SHOULD use the SCTP lane.
+A WebSocket is reliable and ordered; "MUST NOT be retransmitted" binds Posy, not the transport. On this
+lane the sender SHOULD **drop** a new pose frame, not enqueue it, while the socket's `bufferedAmount`
+exceeds about one to two frames. The receiver discards stale frames as on the SCTP lane (§5.7, §8.1).
+TCP can still delay a fresh frame behind an older one, so latency-critical paths SHOULD use the SCTP
+lane.
 
 ### 1.2 Topology
 The topology is **client–server**, never peer-to-peer mesh. All pose frames travel
@@ -105,33 +81,19 @@ needs the §5.1 header and, for a sender that was granted `"extra"`, the two lis
 of its declaration (§2.6), which it has from the handshake. It checks:
 1. `version` byte: `version >> 4 == 0` (a 1.x frame; the value is the minor revision, §9).
 2. Frame length exactly equals `16 + 4·popcount(bone_mask) + 8·b1 + 24·b2 + (b3 ? (b0 ? 54 : 15) : 0) + (b5 ? 4·B + V : 0)`,
-   with `B` and `V` from the declaration that applies at the frame's `timestamp_ms`. A
-   relay MAY instead use the sender's **current** declaration and need not retain superseded
-   ones; the two differ only for frames in flight at the moment of the change. Current is the
-   declaration whose `since` (§2.6) has passed in session time, not the last one received:
-   until `since`, frames may still carry the block of the previous one.
-3. The frame stays within the sender's granted set (§2.1). Over the whole 64-bit mask,
-   `bone_mask & ~granted_mask == 0`, where `granted_mask` is the OR of the bone masks of the
-   granted types (§4). A bit set outside `granted_mask` fails this check — whether it is a
-   bone bit of an ungranted type, or one of the reserved bits 55–63, which belong to no type
-   and so are never granted. For the flag-driven blocks, none of flag bits 0–3 and 5 is set
-   for a type that was not granted. A frame with `HAS_FINGERS` set and any of bits 25–54 also
-   set is malformed (the two finger carriages are mutually exclusive, §4, §5.5).
+   with `B` and `V` from the declaration the frame follows (§2.6). A relay MAY instead use the one
+   in force at its own session time, and need not keep superseded ones.
+3. The frame stays within the sender's granted set (§2.1): `bone_mask & ~granted_mask == 0` over the
+   whole 64-bit mask, where `granted_mask` is the OR of the bone masks of the granted types (bits 55–63
+   belong to no type), and none of flag bits 0–3 and 5 is set for a type that was not granted. A frame
+   with `HAS_FINGERS` and any of bits 25–54 set is malformed (§4, §5.5).
 
-A frame failing check 1, 2 or 3 is dropped. A violation of the frame-structure rules
-(a bad version, a length mismatch, a reserved bit 55–63 set, or both finger carriages at
-once) counts toward `MALFORMED_THRESHOLD` (§2.5), reported once the threshold is crossed, not
-per frame. A bone or flag bit set for a type the sender was not granted is counted as
-`UNAUTHORIZED_TYPE` instead. Two cases fall under both: a frame with both finger carriages
-always has one that was not granted, and counts as malformed; a frame with `HAS_EXTRA` from a
-sender without that grant cannot be sized, and counts as `UNAUTHORIZED_TYPE`. A frame that
-breaks rules of both kinds in another way counts once, as either. Reserved flag bits 4, 6 and 7 MUST NOT cause rejection: they are
-reserved for extensions (§9) and ignored on receive (§5.2). The relay's length check stays
-exact all the same: a frame that carries a block the relay does not know behind one of
-these bits fails check 2. A receiver likewise still
-decodes a frame whose mask carries an unknown bit (§5.2, §9) — the grant check above is the
-relay's, not the receiver's. The relay still MUST NOT modify the byte content of frames it
-does forward.
+A frame that fails a check is dropped. A broken structure (version, length, a bit 55–63, both finger
+carriages at once) counts as malformed; a bone or flag bit of a type that was not granted counts as
+`UNAUTHORIZED_TYPE` (§2.5). Both finger carriages always count as malformed; `HAS_EXTRA` without its
+grant cannot be sized and counts as `UNAUTHORIZED_TYPE`; any other frame that breaks rules of both kinds
+counts once, as either. Reserved flag bits 4, 6 and 7 alone MUST NOT cause rejection, but the length
+check stays exact: a frame with a block the relay does not know fails check 2 (§9).
 
 ### 1.3 Signaling channel
 A separate **reliable, ordered** channel (WebSocket or a reliable data channel) MUST
@@ -140,41 +102,20 @@ the WebSocket lane (§1.1) is in use, pose frames and this signaling channel MAY
 the same WebSocket connection — distinguished by frame type (binary pose frames vs.
 UTF-8 JSON control messages) — or use separate WebSocket connections; both are conformant.
 
-A single WebSocket MAY also carry pose frames from **more than one sender** toward a
-receiver — a server multiplexing a room onto one connection. The default is one sender
-per connection, where the connection itself identifies the sender (§2.3) and nothing extra
-is needed. When a server does multiplex several senders onto one socket, the receiver can
-no longer tell them apart by connection, so the server MUST prefix each forwarded binary
-pose message with the sender's `uid` (§2.3) as a routing header **outside** the Posy frame:
-one byte unsigned length `L` (1–255), then `L` bytes of the `uid` as UTF-8, then the
-unmodified frame. The frame bytes are untouched — the header is transport envelope, not
-frame content, so §1.2 still holds — and the receiver strips the header, matches the `uid`
-to the peer it announced in `peers` (§2.3), and decodes the frame as usual.
+A WebSocket MAY carry the frames of **more than one sender** toward a receiver. Whether it does is
+declared once, in `session` (§2.1): the server MUST set **`multiplexed`** to `true` in the first
+`session` of a connection that may ever carry more than one sender. **Every** pose message forwarded on
+such a connection, also while only one sender is in the room, then carries the sender's `uid` in front
+of the unmodified frame: one byte unsigned length `L` (1–255), then `L` bytes of the `uid` as UTF-8. The
+receiver strips this prefix and matches the `uid` to the peer announced in `peers` (§2.3).
 
-Whether a connection carries this prefix is declared **once at the handshake**, not inferred
-per message. The receiver cannot tell a prefixed message from a bare frame by inspection — a
-short `uid` makes the length byte `L` fall in the `version` range (0–15, §5.1), so the two are
-indistinguishable byte-for-byte. The server therefore states it in `session` (§2.1): the
-boolean field **`multiplexed`** (added in 1.3.2; absent ⇒ `false`). When `multiplexed` is
-`true`, **every** forwarded binary pose message on that connection carries the `uid` prefix —
-including while only one sender is in the room — so the stream format never changes
-mid-session as peers come and go. When it is `false` or absent, no message carries a prefix
-and byte 0 is always `version`. A server that may ever multiplex MUST set `multiplexed: true`
-from the start; a server that never does leaves it `false`. This header therefore appears
-**only** on a connection the server declared `multiplexed`; a direct SCTP consumer, a
-one-sender-per-socket WebSocket and a single-client loop (where the receiver is the sender)
-leave `multiplexed` unset and never carry it. How much a receiver may trust the `uid` is a
-property of the deployment, not of this format: a server that stamps it from the sender's
-authenticated session (§2.3, "the server MUST reject frames arriving on an unauthenticated
-producer") makes it unforgeable, which is why no separate per-frame sender tag is defined here.
+With `multiplexed` `false` or absent no message carries a prefix, and the connection itself identifies
+the sender. A receiver cannot tell the two apart by inspection: a short `uid` makes `L` a valid
+`version` byte (0–15, §5.1).
 
 ---
 
 ## 2. Session Layer
-
-> **Frozen since 1.5.0.** The messages and fields of this section no longer change or go
-> away in a 1.x revision. A later revision adds only what a peer of an earlier one
-> survives (§2.7, §9).
 
 ### 2.1 Join
 
@@ -201,35 +142,20 @@ Server → Client:
   "default_tier": "NORMAL" }
 ```
 
-- `transport` (optional, added in 1.0.5) is the pose-frame transport lane:
-  `"sctp"` | `"websocket"`. The client states the lane it is using in `hello`; the server
-  confirms the lane it accepted in `session`. Transport is a connection property, kept
-  separate from `caps` (which describes producer capabilities). When absent on a message,
-  that message's lane is `"sctp"` — the 1.0.0 default — so pre-1.0.5 peers interoperate
-  unchanged. Because a WebSocket has no `protocol`-string negotiation, this handshake is where
-  the WebSocket lane is agreed. The `transport` value the server returns in `session` is
-  **authoritative**: the client MUST use the confirmed lane. If the server cannot provide the
-  requested lane, it either confirms a lane it does support in `session` (which the client
-  then uses) or, if none is available, rejects the join with an `UNSUPPORTED_TRANSPORT` error
-  (§2.5).
-- `multiplexed` (optional boolean, added in 1.3.2; absent ⇒ `false`) declares whether this
-  connection carries the §1.3 `uid` routing prefix on its forwarded binary pose messages. When
-  `true`, **every** such message is prefixed, for the whole connection, so the receiver parses a
-  prefix unconditionally and never has to guess from byte 0 (which a short `uid` would make
-  ambiguous). A server that may ever multiplex more than one sender onto this socket MUST set it
-  `true` from the first `session`; a direct link, a one-sender-per-socket WebSocket and a
-  single-client loop leave it `false`. It is a connection property, like `transport`, and is
-  independent of `allowed`.
-- `caps.sends` is the sender's **declaration**: the complete list of data types it will
-  transmit. It MUST be the intersection of what the sender's capture pipeline delivers and
-  what its current avatar can show. A type the avatar cannot show (no toe bones, no ARKit
-  blendshapes) MUST NOT be declared even if the tracker delivers it. An empty
-  list declares a watcher: the client transmits no pose frames and the server allocates
-  no pose producer for it.
+- `transport` (optional; absent ⇒ `"sctp"`) is the pose-frame lane: `"sctp"` | `"websocket"`. The client
+  states the lane it is using in `hello`; the lane in `session` is **authoritative**, and the client MUST
+  use it. A server that cannot provide the requested lane confirms one it supports or, if there is none,
+  rejects the join with an `UNSUPPORTED_TRANSPORT` error (§2.5).
+- `multiplexed` (optional; absent ⇒ `false`): whether forwarded pose messages on this connection carry
+  the `uid` prefix of §1.3.
+- `caps.sends` is the sender's **declaration**: the complete list of data types it will transmit. It MUST
+  be the intersection of what the sender's capture pipeline delivers and what its current avatar can
+  show (no toe bones: no `"toes"`). An empty list declares a watcher: the client transmits no pose frames
+  and the server allocates no pose producer for it.
 - `caps.max_rate_hz` is the highest frame rate the sender can deliver.
-- `allowed` is the server's **grant** for this client: `caps.sends` reduced by server
-  policy, so `allowed` ⊆ `caps.sends`. It is authoritative. A client MUST NOT set a flag
-  bit or a `bone_mask` bit that belongs to a type absent from `allowed`.
+- `allowed` is the server's **grant** for this client: `caps.sends` reduced by server policy. It is
+  authoritative. A client MUST NOT set a flag bit or a `bone_mask` bit that belongs to a type absent
+  from `allowed`.
 
   | Type | Carries | Checked in the frame header as |
   |---|---|---|
@@ -243,22 +169,16 @@ Server → Client:
   | `"perfect_sync"` | 52-slot ARKit mode (§5.6) | flag `PERFECT_SYNC` |
   | `"extra"` | declared extras: avatar-specific bones and values (§2.6, §5.8) | flag `HAS_EXTRA` |
 
-  Every type is visible in the frame header, so a relay can check each one (§1.2).
-
-  `"legs"` requires `"bones"`; `"toes"` requires `"legs"`; `"finger_bones"` requires
-  `"bones"` (the hands anchor the finger chains); `"perfect_sync"` requires
-  `"expressions"`. `"finger_bones"` and `"fingers"` are **mutually exclusive** — a
-  declaration carries one or the other, never both. A declaration that violates any of these
-  is rejected with `UNAUTHORIZED_TYPE`. A type the server does not know is no violation: it
-  is left out of `allowed` (§2.7).
-
-  Leg and toe bits follow the per-side order of §4 (left chain 9–12, right chain 13–16),
-  which is why the two masks interleave.
-- The server MAY re-send `session` at any time to change authorization or playspace.
-  Clients MUST apply it immediately and SHOULD inform the user when a previously
-  active data type is revoked.
+  A type is declared and granted only together with the type it requires: `"legs"` and
+  `"finger_bones"` require `"bones"`, `"toes"` requires `"legs"`, `"perfect_sync"` requires
+  `"expressions"`. `"fingers"` and `"finger_bones"` are **mutually exclusive**. A declaration that
+  violates this is rejected with `UNAUTHORIZED_TYPE`; a type the server does not know is no violation,
+  it is left out of `allowed` (§2.7).
+- The server MAY re-send `session` at any time to change authorization or playspace. Clients MUST
+  apply it immediately, its `allowed` in place of the one before, and SHOULD inform the user when a
+  previously active data type is revoked.
 - **Changing the declaration.** When the avatar or the capture pipeline changes
-  mid-session, the client re-declares:
+  mid-session, the client declares anew, again completely:
 
   ```json
   { "t": "caps", "sends": ["bones", "root", "expressions"] }
@@ -267,11 +187,8 @@ Server → Client:
   The server answers with a new `session` and re-announces the peer (§2.3). The client
   MUST NOT transmit a newly declared type before that `session` arrives, and MUST stop
   transmitting a withdrawn type immediately.
-- **Handshake embedding.** The `hello`/`session` exchange MAY be embedded inside
-  an integrator's existing join message rather than sent as a standalone first frame. The
-  `transport` and `allowed` fields carry their Posy semantics regardless of the enclosing
-  envelope. Integrators with a pre-existing join step SHOULD fold these fields into that
-  step rather than adding a redundant standalone handshake.
+- **Handshake embedding.** The `hello`/`session` exchange MAY be embedded in an integrator's existing
+  join message; its fields keep their Posy meaning.
 
 ### 2.2 Clock synchronisation
 
@@ -281,21 +198,15 @@ forwarded packets.
 Client → Server: `{ "t": "ping", "t1": <client_monotonic_ms> }`
 Server → Client: `{ "t": "pong", "t1": <echo>, "ts": <server_ms_since_epoch> }`
 
-The client MUST perform at least one exchange at join. With `t1` the client's send time,
-`t2` its receive time and `rtt = t2 - t1`, it takes `offset = ts + rtt/2 - t2`
-(equivalently `ts - t1 - rtt/2`) as its session offset, so that
-`session_time = capture_monotonic_ms + offset`.
+The client MUST perform at least one exchange at join. With `t1` the client's send time, `t2` its
+receive time and `rtt = t2 - t1`, its session offset is `offset = ts + rtt/2 - t2`. Every
+`timestamp_ms` written into a packet MUST be `capture_monotonic_ms + offset`, and a sender's timestamps
+MUST NOT run backwards when compared as in §5.7.
 
-All `timestamp_ms` values written into packets MUST be `capture_monotonic_ms + offset`, and
-a sender's timestamps MUST NOT run backwards when compared as in §5.7; the wrap of the `u32`
-is not a step back.
-
-Nothing in this revision compares the timestamps of two senders: a receiver times each
-sender's frames by their arrival (§8.1), and an extras `since` is compared with frames of the
-same sender (§2.6). An application that puts several senders on one timeline (an analysis, a
-recording) MAY repeat the exchange, take the sample with the smallest `rtt` or the median of
-several, and apply a new offset with a slew of ≤ 5 ms/s, so that the sender's timestamps stay
-monotonic.
+A receiver times each sender's frames by their arrival (§8.1); nothing in this revision compares the
+timestamps of two senders. An application that puts several senders on one timeline (an analysis, a
+recording) MAY repeat the exchange, take the sample with the smallest `rtt` or the median of several, and
+apply a new offset with a slew of ≤ 5 ms/s, so that the timestamps stay monotonic.
 
 ### 2.3 Peer directory and identity
 
@@ -308,17 +219,19 @@ the mapping once per peer over signaling:
                 "remove": [ "u_1100" ] }
 ```
 
-`sends` is that peer's granted set (its `allowed`). Receivers use it to prepare the
-peer's avatar before the first frame arrives; a type absent from it never arrives, and
-the receiver leaves that part of the avatar in its rest state (§3.3, §5.5). An `add` for a `uid`
-already known replaces the earlier entry. The entry of a peer that was granted `"extra"`
-also carries its `extra` object (§2.6). A peer whose granted set is empty has no pose
-producer and is not listed; if its set becomes empty it is removed. When a peer's connection
-ends, the server removes it too; how it detects that, and how fast, is the server's.
+`sends` is that peer's granted set (its `allowed`), and the entry of a peer that was granted `"extra"`
+also carries its `extra` object unchanged (§2.6), so that a client that joins later has the lists. A type
+absent from `sends` never arrives, and the receiver leaves that part of the avatar in its rest state
+(§3.3, §5.5). An `add` for a `uid` already known replaces the earlier entry. A peer whose granted set is
+empty has no pose producer and is not listed; if its set becomes empty it is removed. When a peer's
+connection ends, the server removes it too; how it detects that, and how fast, is the server's. A join
+starts with no peers and no order state (§5.7).
 
-Receivers MUST associate an inbound data consumer with the `uid` given here. No UID
-bytes appear in the pose frame. Clients MUST send their UID only in `hello`; the
-server MUST reject frames arriving on an unauthenticated producer.
+Receivers MUST associate an inbound data consumer with the `uid` given here. Clients MUST send their UID
+only in `hello`, as a claim. The server MUST set the `uid` it announces and prefixes (§1.3) from the
+client's login, or without accounts a new one per connection, and MUST reject frames of a producer that is
+not authenticated. In a room a `uid` belongs to one connection at a time: a second connection of the same
+user replaces the first or gets a `uid` of its own, as the server decides.
 
 ### 2.4 Subscription and rate tiers
 
@@ -331,7 +244,8 @@ fallback:
 
 `tier` ∈ `FULL` | `NORMAL` | `MINIMAL` | `OFF`.
 
-- Default tier for every peer is `default_tier` from `session`.
+- A peer's tier is `default_tier` from `session` until the receiver sets one, and again once the peer
+  was removed (§2.3).
 - The server enforces a tier by forwarding only every *N*-th frame. Because v1 sends
   full independent frames, dropping any frame is always safe.
 - A receiver MAY lower a subscription at any time, for example for a peer it does not draw
@@ -347,16 +261,18 @@ its subscribers, so the sender can throttle capture:
 
 Senders MUST NOT exceed the granted `hz` (tolerance +10%).
 
-When no receiver wants a sender's frames (every other member has it on `OFF`, or nobody else
-is in the room), the server MAY send `hz` 0. The sender then sends no frames until a `rate`
-above 0 arrives, and sends again at once: its declaration and grant stay valid, and nothing is
-negotiated anew. A sender that stops on its own account (its user is away, the camera is off)
-declares nothing instead (§2.1).
+The server MAY send a lower `hz`, also 0, for a reason of its own, and then SHOULD name it for the
+sender's user: `"reason": "limit"` (a rule of the server, such as the number of moving avatars in a
+room) or `"load"` (overload). The sender acts on `hz` alone.
 
-Per-subscriber rate tiering is OPTIONAL for a relay. A relay without it forwards every
-accepted frame to every subscriber whose tier is not `OFF`, treats `FULL`, `NORMAL` and
-`MINIMAL` alike, and bounds load through the sender `rate` grant alone. It MUST still
-honour `OFF`, which needs no per-frame state, and MAY pause a sender nobody wants with `hz` 0.
+When no receiver wants a sender's frames (all have it on `OFF`, or nobody else is in the room), the
+server MAY send `hz` 0. At 0 the sender sends no frames; its declaration and grant stay valid, and it
+sends again as soon as a `rate` above 0 arrives. A sender that stops on its own account (its user is
+away, the camera is off) declares nothing instead (§2.1).
+
+Per-subscriber rate tiering is OPTIONAL for a relay. A relay without it forwards every accepted frame
+to every subscriber whose tier is not `OFF` and bounds load through `rate` alone. It MUST still honour
+`OFF`, which needs no per-frame state.
 
 ### 2.5 Errors
 
@@ -368,13 +284,18 @@ honour `OFF`, which needs no per-frame state, and MAY pause a sender nobody want
 | Code | Meaning | Server action |
 |---|---|---|
 | `BAD_VERSION` | Major version mismatch | Reject at channel open |
-| `UNAUTHORIZED_TYPE` | Flag or bone bit set for a type not in `allowed`; invalid declaration | Drop frame, count |
-| `MALFORMED_THRESHOLD` | > 30 invalid frames in 10 s | Stop forwarding until reconnect |
-| `RATE_EXCEEDED` | Sender > granted hz for > 5 s | Drop excess frames |
+| `UNAUTHORIZED_TYPE` | Invalid declaration; > 30 frames in 10 s with a type not in `allowed` | Drop those frames only |
+| `MALFORMED_THRESHOLD` | > 30 malformed frames in 10 s (§1.2) | Stop forwarding until reconnect |
+| `RATE_EXCEEDED` | Sender above `rate` (§2.4) for > 5 s | Drop excess frames |
 | `UNSUPPORTED_TRANSPORT` | Requested `transport` lane not available and no alternative offered | Reject at join |
 
 Error handling is **server-enforced, not sender-negotiated**. Receivers MUST NOT
 validate packets beyond the version byte (§9) and the length (§5.1) — they only ever see server-validated frames.
+
+**Limits.** A server MAY limit whatever a client can make it do or keep (connections, messages, their
+size, names), or set no limit. What exceeds one it drops, or it closes the connection; a `hello` or
+`caps` it MUST either answer or close the connection. A limit MUST leave room for a declaration within
+`extra_max` (§2.6) with names of up to 200 bytes, and for one `subscribe` per peer of the room at once.
 
 ### 2.6 Declared extras
 
@@ -398,23 +319,15 @@ A sender that declares `"extra"` adds an `extra` object beside `sends` (in `caps
 - `bones` — up to 255 names. Each names one bone of the avatar file that is neither a
   humanoid bone of §4 nor a finger bone (VRM: the glTF node name; PMX: the bone's first
   name field). It is transmitted as a rotation.
-- `values` — up to 255 names. Each names one scalar control the avatar file defines
-  (VRM: an expression that the sender's own expression block does not carry — beyond the
-  13 presets for a VRM-Sync sender, beyond the 52 weights for a Perfect-Sync sender, §5.6;
-  PMX: a morph, including bone and group morphs, by its first name field). It is
-  transmitted as one byte. This
-  is how richer face sets ride without any change to Posy: the tongue of a VRM-Sync
-  sender, directional or curled tongue, ARKit shapes beyond the Perfect-Sync 52, or a
-  community superset such as VRCFaceTracking Unified Expressions, are each carried by the
-  names the sender's avatar file uses. Posy blesses no such list as canonical — the
-  mechanism is the standard, the names are the sender's.
+- `values` — up to 255 names. Each names one scalar control the avatar file defines (VRM: an
+  expression that the sender's own expression block does not carry: beyond the 13 presets for a VRM-Sync
+  sender, beyond the 52 weights for a Perfect-Sync sender, §5.6; PMX: a morph, including bone and group
+  morphs, by its first name field). It is transmitted as one byte. Richer face sets travel this way
+  (tongue shapes, VRCFaceTracking Unified Expressions); Posy blesses no list.
 - A name MUST be unique in the avatar file among the items of its kind. An item without a
   unique name cannot be declared; that is a fault of the file and is not worked around.
-- A PMX bone or morph has two name fields. The name is always the **first** one, the
-  format's own primary identifier, even where the second is filled. The second field is
-  often empty or repeated, so it cannot keep names unique. The name is an opaque key:
-  sender and receiver hold the same file (§0) and match the name exactly, and Posy never
-  interprets it.
+- The name is an opaque key: sender and receiver hold the same file (§0) and match it exactly. On PMX it
+  is always the **first** of the two name fields, even where the second is filled.
 - A name in `values` that begins with `app:` is not resolved against the avatar. Its
   meaning is agreed between applications and is outside Posy; a receiver that does not
   know it ignores the byte.
@@ -439,34 +352,26 @@ current avatar has. Three cases:
 { "t": "session", "allowed": ["bones", "expressions"], "extra_max": { "bones": 32, "values": 64 } }
 ```
 
-A declaration that exceeds either limit is not granted: `"extra"` is absent from
-`allowed`, and the client MAY declare again within the limits. Without `extra_max` the
-limits are 255 and 255. `extra_max` states both limits, and either MAY be 0: the server
-then grants no extra of that kind, so `"bones": 0` admits a declaration of values only.
-The server reads the two list lengths and nothing else; it MUST
-NOT edit the lists, and the names are opaque to it. The frame size limit of §1.1 applies
-unchanged: a sender MUST NOT declare extras that could make one of its frames exceed it.
+A declaration without any name or beyond either limit is not granted: `"extra"` is absent from
+`allowed`, the other types stand, and the client MAY declare again within the limits. Without `extra_max`
+the limits are 255 and 255; either MAY be 0, which admits no extra of that kind. The names are opaque to
+the server, and it MUST NOT edit the lists. A sender MUST NOT declare extras that could
+make one of its frames exceed the limit of §1.1.
 
-*Advice to server implementations (non-normative):* make the limits configurable, and
-choose the default so that the largest frame a granted sender can produce still fits one
-network packet. 64 bones and 64 values add 320 bytes.
-
-**Peers.** The `peers` entry (§2.3) of a sender that was granted `"extra"` carries its
-`extra` object unchanged, so a client that joins later learns the lists from the server.
+*Advice (non-normative):* make the limits configurable, with a default at which the largest frame still
+fits one network packet. 64 bones and 64 values add 320 bytes.
 
 **Changing the declaration.** When the avatar changes, the client sends `caps` with the
 new lists and a new `since`. The extras block carries no identifier, so the frame's
 `timestamp_ms` decides which declaration it follows:
 
-- A frame with `timestamp_ms` earlier than `since` follows the previous declaration; a
-  frame at or after `since` follows the new one (compared as in §5.7).
-- The sender SHOULD choose `since` at least 500 ms ahead of its current session time, so
+- A frame follows the last granted declaration whose `since` its `timestamp_ms` has reached (compared
+  as in §5.7). A `since` that compares as more than 10 s ahead is an old one and counts as reached.
+- Unchanged lists keep their `since`, and their block goes on without a gap.
+- The sender SHOULD choose `since` 500 ms to 5 s ahead of its current session time, so
   that peers hold the new lists before the first frame that uses them.
-- The sender MUST NOT send an extras block of the previous declaration in a frame at or
-  after `since`, and MUST NOT send one of the new declaration before the `session` that
-  grants it has arrived (§2.1). Frames in between carry no extras block.
-- Server and receivers keep the previous declaration until `since` has passed and the
-  frames before it have left the jitter buffer.
+- The sender MUST NOT send a block of the new declaration before the `session` that grants it has
+  arrived (§2.1). A frame that already follows the new one until then carries no extras block.
 - A receiver that holds no declaration for a frame's `timestamp_ms` MUST ignore that
   frame's extras block and use the rest of the frame.
 
@@ -482,10 +387,8 @@ on anything else:
   is processed as if the field were absent.
 - **Data type.** A type in `caps.sends` that the server does not know is not granted: the
   server leaves it out of `allowed` and treats the rest of the declaration as if the type
-  were absent. Since a client sets no flag bit and no mask bit of a type absent from
-  `allowed` (§2.1), a relay never receives a block it cannot size. A client ignores a
-  type it does not know in a peer's `sends` (§2.3); what that peer's frames may then carry
-  is in §9.
+  were absent. A client ignores a type it does not know in a peer's `sends` (§2.3); what that peer's
+  frames may then carry is in §9.
 - **Error code.** A client that receives an `error` with a `code` it does not know treats
   it as an error of unknown kind: it MAY show `detail`, and it MUST NOT close the
   connection on that account.
@@ -520,8 +423,6 @@ The server adds the sender's `uid` and forwards the message to the other members
   sender transmits in place of tracked motion (§7) is ordinary frames and needs no message.
 - A sender states a silence that will outlast the 1.5 s a receiver bridges (§8.3), not a short
   drop of its tracker. A silence known in advance, such as loading an avatar, is stated at once.
-  The server MAY drop a sender's `silence` messages beyond a limit of its choosing; a dropped
-  message leaves the receiver at the §8.3 default.
 - A sender uses `other` for a reason not listed. A receiver treats a `reason` it does not know as
   `other`. What it shows is in §8.3.
 - A user who is away is no silence: that sender declares nothing (§2.1).
@@ -1186,6 +1087,9 @@ Frames older than the newest frame already **released for playout** MUST be disc
 frames that arrive out of order while still inside the jitter buffer are reordered by `seq`
 (§8.1). `timestamp_ms` wraps at ~49.7 days and MUST be compared the same way as `int32_t`.
 
+A frame more than 1 s newer by `timestamp_ms` than the newest one accepted starts the count anew,
+whatever its `seq`, for example when the sender has reconnected.
+
 ### 5.8 Extras block
 
 Present when flag bit 5 (`HAS_EXTRA`) is set. It is the last block of the frame.
@@ -1478,7 +1382,8 @@ and one that only encodes or decodes (a codec, a tool that analyses streams) the
 
 | Requirement | Section | Checked by |
 |---|---|---|
-| Rejects frames of a producer that is not authenticated | §2.3 | |
+| Encrypts every connection outside a test network | §1.1 | |
+| Takes the `uid` from the login; rejects frames of a producer that is not authenticated | §2.3 | |
 | Grants no more than was declared; refuses a declaration that breaks a dependency | §2.1, §2.6 | `testvectors/relay/grants.json` |
 | Checks a frame by header and length, if it checks frames | §1.2 | `testvectors/relay/frames.json` |
 | Forwards the bytes and timestamps of a frame unchanged | §1.2, §2.2 | |
@@ -1497,7 +1402,7 @@ and one that only encodes or decodes (a codec, a tool that analyses streams) the
 | ● | Accepts any `version` from 0 to 15, unknown flag bits and unknown mask bits | §9 | `testvectors/frames/` |
 | ● | Renormalises every quaternion | §5.3 | `testvectors/frames/` |
 | ● | Sizes the extras block by the declaration in force at the frame's timestamp | §2.6, §5.8 | `testvectors/frames/` |
-| | Drops frames older than the newest one played; orders by `seq` | §5.7, §8.1 | |
+| | Drops frames older than the newest one played; orders by `seq`; follows a sender that starts anew | §5.7, §8.1 | |
 | | Applies rotations through the avatar driver to its copy of the sender's avatar | §3.1, §3.2 | `testvectors/poses/` |
 | | An absent bone is at its rest rotation, an absent finger at the rest hand | §3.3, §5.5 | `testvectors/poses/g02*.json` |
 | | Builds the finger bones from the finger block | §5.5 | `testvectors/poses/f*.json` |

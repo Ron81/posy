@@ -326,6 +326,8 @@ const CARRY_MAX_MS = 250;
 
 /** How long back the buffer looks for the fastest arrival when the frames keep coming late, milliseconds. */
 const LATE_WINDOW_MS = 2000;
+/** A frame with an old number, but this much newer than the newest one: its sender has started anew (5.7). */
+const RESTART_MS = 1000;
 
 /**
  * One peer's frames, in order, played out a little behind real time so that there are two
@@ -358,7 +360,9 @@ export class PlayoutBuffer {
     // Frames again after a pause longer than the hold (not wanted for a while, paused, a lost
     // connection): a new stream. Its numbers have moved on by any amount, so nothing old is
     // compared with it.
-    if (this.newest !== null && ((frame.timestampMs - this.newest) | 0) > this.tuning.holdMs) {
+    // The same holds for a sender that has connected again and counts from another number (5.7).
+    const ahead = this.newest === null ? 0 : (frame.timestampMs - this.newest) | 0;
+    if (ahead > this.tuning.holdMs || (ahead > RESTART_MS && this.lastSeq !== null && !newer16(frame.seq, this.lastSeq))) {
       this.frames = []; this.offset = null; this.releasedSeq = null; this.lastSeq = null; this.recent = [];
       this.stream++;
     }

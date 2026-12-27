@@ -24,6 +24,8 @@ const ROOM = /^[A-Za-z0-9_-]{1,64}$/;
 const MESSAGE_MAX_BYTES = 256 * 1024;
 /** Connections at the same time, over all rooms. */
 const CONNECTIONS_MAX = 64;
+/** A computer name or an address: a name with a dot can belong to anyone and be made to point here. */
+const OWN_HOST = /^([^.]+|[\d.:]+)$/;
 /** A ping every so often; a socket that has not answered by the next one is closed. */
 const HEARTBEAT_MS = 30_000;
 
@@ -57,7 +59,7 @@ export async function start(options: { host: string; port: number; page?: string
     server: http, maxPayload: MESSAGE_MAX_BYTES,
     // A browser names the page a connection comes from: only our own may connect, not any site
     // that is open in another tab. A program sends no origin.
-    verifyClient: ({ origin, req }: { origin?: string; req: { headers: { host?: string } } }) => !origin || origin === `http://${req.headers.host}`,
+    verifyClient: ({ origin, req }: { origin?: string; req: { headers: { host?: string } } }) => !origin || (OWN_HOST.test(req.headers.host ?? "") && origin === `http://${req.headers.host}`),
   });
   const answered = new WeakSet<WebSocket>();
   let newest = "";

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { decode } from "posy-protocol";
-import { checkFrame, fitsExtraMax, grantOf, validateDeclaration } from "../src/wire.ts";
+import { checkFrame, granted, grantOf, validateDeclaration } from "../src/wire.ts";
 import { multiply, poseFromFrame } from "../src/receive.ts";
 
 const at = (path) => new URL("../../../testvectors/" + path, import.meta.url);
@@ -24,7 +24,7 @@ test("relay/grants.json: what is granted", () => {
     const { sends, extra } = v.declaration, checked = validateDeclaration(sends, extra);
     const max = v.server.extra_max ?? { bones: 255, values: 255 };
     const allowed = checked.ok
-      ? checked.sends.filter((t) => (!v.server.grants || v.server.grants.includes(t)) && (t !== "extra" || fitsExtraMax(checked.extra, max)))
+      ? granted(checked.sends, checked.extra, v.server.grants ?? checked.sends, max)
       : null;
     assert.deepEqual(allowed && [...allowed].sort(), v.allowed && [...v.allowed].sort(), v.name);
   }
